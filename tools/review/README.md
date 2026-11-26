@@ -51,3 +51,5 @@ reviewer who has not seen the work being made. Fix every FAIL and have it review
 
 Filming all 64 fights takes about 20 minutes on two cores; pass case names instead of `all` to film a few.
 `--keep=1 --dpr=2` keeps every frame as its own file at double resolution; `--step=35` halves the time step.
+- `forms.ts` — each body form of a plan on five random creatures (`npx tsx tools/review/forms.ts out.png quad`).
+- `silhouettes.ts` — every plan at each extreme of the torso, neck, head-size and length genes.

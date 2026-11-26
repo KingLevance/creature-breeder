@@ -375,6 +375,8 @@ export function fillGenome(g: Genome, key: string) {
   const r2 = seed(key + '#shape');
   if (!g.girth) g.girth = [rollShape(r2), rollShape(r2)];
   if (!g.height) g.height = [rollShape(r2), rollShape(r2)];
+  // A creature from before body forms keeps the shape it has always had; new wild ones roll theirs.
+  if (!g.form) g.form = ['base', 'base'];
   fillShapes(g, key);
   // The later looks genes: one stream each, so adding another later never changes these. They follow the
   // creature's element, and its hidden element for the second allele, like a wild one's.
