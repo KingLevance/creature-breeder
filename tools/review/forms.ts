@@ -7,12 +7,14 @@ import { Skeleton, express, mulberry32, wildGenome } from '../../src/game/genome
 import { drawCreature, shapesToSvg } from '../../src/render/creature';
 const [out = '/tmp/forms.png', plan = 'quad', st = '3'] = process.argv.slice(2);
 const cell = Number(process.env.CELL ?? 180), cols = Number(process.env.COLS ?? 5);
-const ids = ['base', ...formsOf(plan as Skeleton).map(f => f.id)];
+const only = process.env.ONLY?.split(',');
+const ids = ['base', ...formsOf(plan as Skeleton).map(f => f.id)].filter(id => !only || only.includes(id));
 let svg = '';
 ids.forEach((id, r) => {
   for (let c = 0; c < cols; c++) {
     const g = wildGenome(mulberry32(5000 + c * 31 + r), { els: ELEMENT_IDS, quality: 0.5, skels: [plan as Skeleton] });
     g.skel = [plan as Skeleton, plan as Skeleton]; g.form = [id, id];
+    if (process.env.WINGS) g.wings = [process.env.WINGS, process.env.WINGS];
     if (c === 0) { g.girth = [0, 0]; g.height = [0, 0]; g.torso = [0, 0]; g.neck = [0, 0]; g.headSize = [0, 0]; g.bodyLen = [0, 0]; g.wings = ['none', 'none']; g.stance = [0, 0]; }
     const x = c * cell, y = r * cell;
     svg += shapesToSvg(drawCreature(express(g), { stage: Number(st), phase: 0.1 }), cell).replace('<svg ', `<svg x="${x}" y="${y}" `);

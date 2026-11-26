@@ -464,20 +464,26 @@ const QUAD_FORMS: Record<string, QuadForm> = {
  * draws a neck to it), `lift` lengthens the legs, `legW`/`armW` thicken legs and arms, `armLen` scales the arms'
  * reach from the shoulder, `tail` scales the tail.
  */
-interface BipedForm { len: number; dep: number; top: number; dy: number; head: number; nx: number; ny: number; neck: boolean; lift: number; legW: number; armW: number; armLen: number; tail: number }
+interface BipedForm {
+  len: number; dep: number; top: number; dy: number; head: number; nx: number; ny: number; neck: boolean; lift: number; legW: number; armW: number; armLen: number; tail: number;
+  /** How the arms rest: knuckles on the ground beside the feet, or folded down the sides like wings. */
+  pose?: 'knuckle' | 'fold';
+  /** A thick tail held straight out behind as a counterweight, with the tail gene's tip at its end. */
+  beam?: boolean;
+}
 const BIPED_BASE: BipedForm = { len: 1, dep: 1, top: 0, dy: 0, head: 1, nx: 0, ny: 0, neck: false, lift: 0, legW: 1, armW: 1, armLen: 1, tail: 1 };
 const BIPED_FORMS: Record<string, BipedForm> = {
   base: BIPED_BASE,
   // Massive shoulders over short bowed legs, long heavy arms hanging to the ground, a small low head.
-  simian: { len: 1.24, dep: 0.94, top: 0.75, dy: 1, head: 0.86, nx: 3, ny: -6, neck: false, lift: -3, legW: 1.25, armW: 1.45, armLen: 1.38, tail: 0.3 },
+  simian: { len: 1.04, dep: 1.04, top: 1, dy: 1, head: 0.86, nx: 6, ny: -12, neck: false, lift: -2, legW: 1.25, armW: 1.5, armLen: 1, tail: 0.3, pose: 'knuckle' },
   // Heavy haunches and big hind legs, little arms held up front, a long thick tail, the head up on a neck.
   hopper: { len: 1.04, dep: 1.04, top: -0.75, dy: 0, head: 0.86, nx: 3, ny: 6, neck: true, lift: 1, legW: 1.38, armW: 0.62, armLen: 0.62, tail: 1.35 },
   // A tall egg of a body on stubby legs, the head set straight on top with no neck, flipper-like arms.
   waddler: { len: 1.08, dep: 1.22, top: -0.3, dy: 0, head: 0.92, nx: -2, ny: -7, neck: false, lift: -6, legW: 0.82, armW: 1.12, armLen: 0.84, tail: 0.4 },
   // A body slung level between strong legs, a neck reaching forward to the head, tiny arms, a long counterweight tail.
-  raptor: { len: 1.5, dep: 0.64, top: 0.2, dy: 3, head: 0.92, nx: 12, ny: 0, neck: true, lift: 4, legW: 1.15, armW: 0.55, armLen: 0.55, tail: 1.45 },
+  raptor: { len: 1.55, dep: 0.56, top: 0, dy: 5, head: 0.9, nx: 15, ny: -3, neck: true, lift: 4, legW: 1.18, armW: 0.55, armLen: 0.5, tail: 0.6, beam: true },
   // Round and wide, a big head sunk into the body, short legs, stubby wing-like arms.
-  owlish: { len: 1.3, dep: 0.96, top: 0, dy: 0, head: 1.12, nx: -3, ny: -10, neck: false, lift: -5, legW: 0.8, armW: 1.2, armLen: 0.8, tail: 0.5 },
+  owlish: { len: 1.22, dep: 1.02, top: 0, dy: 0, head: 1.2, nx: -4, ny: -17, neck: false, lift: -7, legW: 0.72, armW: 1.75, armLen: 1, tail: 0.5, pose: 'fold' },
 };
 
 /**
@@ -588,7 +594,9 @@ function tailTip(p: Pen, x: number, y: number, el: ElementId, k: number) {
 }
 
 function drawWing(p: Pen, a: Anchors, ph: Pheno, k: number, flap: number, far: boolean) {
-  if (ph.wings === 'none') return;
+  // A glider's broad fins are its wings: a second pair on top of them would only clutter it (the gene is still carried).
+  // A stinger's tail curls over its back, so wings there would pile up on it.
+  if (ph.wings === 'none' || (ph.skel === 'aquatic' && ph.form === 'glider') || (ph.skel === 'multi' && ph.form === 'stinger')) return;
   const was = p.g, wasPart = p.part;
   p.g = far ? 'back' : 'front';
   p.part = far ? 'wingFar' : 'wingNear';
@@ -2736,11 +2744,21 @@ function buildCreature(ph: Pheno, o: DrawOpts): Pen {
         const restX = 63 + sw * 4, rest = ph.stance === 1 && !o.ko ? [66, by - bry * 0.55, 64, by - bry * 0.05]
           : ph.stance === 3 && !o.ko ? [60, by + bry * 0.22, 63, by - bry * 0.05]
           : [restX, by + 3, (55 + restX) / 2 + 1, (by - bry * 0.35 + by + 3) / 2];
+        if (!o.ko && F.pose === 'knuckle') rest.splice(0, 4, 67 + sw * 4, 82.5, 66, by + bry * 0.1);
+        if (!o.ko && F.pose === 'fold') rest.splice(0, 4, 58, by + bry * 0.55, 60, by);
         const [ex, ey, cx, cy] = reachArm(55, by - bry * 0.35, blendArm(rest, [65, by - bry * 0.2, 62, by + bry * 0.12], [58, by - bry * 1.0, 61, by - bry * 0.45], [65, by - bry * 0.5, 63, by]));
         arm(55, by - bry * 0.35, ex, ey, cx, cy, 5.8 * As, 3.9 * As, far, false);
       }
       p.g = 'body';
-      drawTail(p, a, ph, k * F.tail, breathe);
+      if (F.beam) {
+        // A raptor's tail: thick at the hips and held straight out behind, the gene's tail tip at its end.
+        const was = p.part; p.part = 'tail';
+        const t0x = 48 - brx * 0.7, t0y = by - bry * 0.1, t1x = Math.max(6, t0x - 30 * b), t1y = t0y - 5 * b + breathe;
+        p.pivots.tail = p.at(t0x, t0y);
+        p.taper(t0x, t0y, t1x, t1y, 10 * b * (1 + 0.2 * gw), 2.4 * b, pal.base, (t0x + t1x) / 2, t0y + 2 * b);
+        p.part = was;
+        if (ph.tail !== 'stub') drawTail(p, { ...a, tx: t1x + 2, ty: t1y, tdir: 0.1 }, ph, k * F.tail, breathe);
+      } else drawTail(p, a, ph, k * F.tail, breathe);
       leg(45, hip, 44 + sw * 6 - ft, 87.6, 10 * Ls, 6 * Ls, pal.base, undefined, undefined, 1, liftA);
       freePaw(44 + sw * 6 - ft, 89.2, 6.2 * Ls, pal.base, liftA);
       // A pear-shaped torso: the belly is wider than the chest. The torso gene moves the weight: a heavy-hipped body
@@ -2771,6 +2789,10 @@ function buildCreature(ph: Pheno, o: DrawOpts): Pen {
           : ph.stance === 2 ? [46 - sw * 3, by + bry * 0.38, 51, by + bry * 0.05]
           : ph.stance === 3 ? [45, by + bry * 0.3, 38, by - bry * 0.02]
           : [restX, by + 5, (50 + restX) / 2 + 1, (by - bry * 0.3 + by + 5) / 2];
+        // A simian walks on its knuckles: the arm hangs straight to the ground ahead of the feet. An owlish wing
+        // folds down along the side.
+        if (!o.ko && F.pose === 'knuckle') rest.splice(0, 4, 61 - sw * 5, 83.5, 61, by + bry * 0.15);
+        if (!o.ko && F.pose === 'fold') rest.splice(0, 4, 44, by + bry * 0.62, 41, by + bry * 0.05);
         const [ex, ey, cx, cy] = reachArm(50, by - bry * 0.3, blendArm(rest, [66, by - bry * 0.45, 60, by - bry * 0.05], [60, by - bry * 1.05, 59, by - bry * 0.4], [61, by - bry * 0.42, 59, by + bry * 0.1]));
         arm(50, by - bry * 0.3, ex, ey, cx, cy, 6.6 * As, 4.3 * As, pal.base, true);
       }
@@ -2875,7 +2897,8 @@ function buildCreature(ph: Pheno, o: DrawOpts): Pen {
       };
       a = { flatBack: true, back: ellFrame(abx, by - 2, arx, ary, -Math.PI / 2 - 0.2), hx, hy, hr, bx: abx, by: by - 2, brx: arx, bry: ary, tx: abx - arx * 0.9, ty: by - 4, tdir: 0.7, wx: thx - 2, wy: by - thr * 0.8, backx: abx, backy: by - 2 - ary * 0.95 };
       drawWing(p, a, ph, k, flap, true);
-      drawCrest(p, ph, ellSpine(abx, by - 2, arx, ary, Math.PI + 0.55, 1.5 * Math.PI + 0.75, 5), k * b * 0.9);
+      // (A stinger's back belongs to its curled tail: no crest under it.)
+      if (!M.sting) drawCrest(p, ph, ellSpine(abx, by - 2, arx, ary, Math.PI + 0.55, 1.5 * Math.PI + 0.75, 5), k * b * 0.9);
       p.g = 'back';
       if (M === MULTI_BASE) for (let i = 0; i < 3; i++) {
         const lx = thx - 9 + i * 5.5, s2 = (i % 2 === 0 ? sw : -sw) * 4;
@@ -2923,7 +2946,10 @@ function buildCreature(ph: Pheno, o: DrawOpts): Pen {
       const hx = (worm ? 66 : low ? 75 : 68) + sp.hdx + reach * (sp.hdx > 5 ? 1 : 4) - raise * 2 + nk * 2;
       const hy = Math.max(hr * 2.3 + 7, (worm ? 62 : low ? 67 : hooded ? 31 : 40) - 7 * ht - 6 * nk + breathe * 0.5 + sp.hdy - raise * 5 + reach * 2);
       p.tf = null;
-      a = { back: [24.5, 79.25 + wv * 0.125 - w * 0.3, 0], hx, hy, hr, bx: 55, by: 76, brx: w * 0.75, bry: w * 0.8, tx: 15, ty: 85 - wv, tdir: 0.5, wx: 57, wy: 60, backx: 56, backy: 62 };
+      // Wings and whatever rides on the back sit on the top of the body where it is highest: up the neck on a
+      // rearing snake, on the top of the coils on one lying low.
+      const [wx0, wy0] = worm ? [52, 81 - w * 0.42] : low ? [50, 84 - w * 0.42] : [57, 60];
+      a = { back: [24.5, 79.25 + wv * 0.125 - w * 0.3, 0], hx, hy, hr, bx: 55, by: 76, brx: w * 0.75, bry: w * 0.8, tx: 15, ty: 85 - wv, tdir: 0.5, wx: wx0, wy: wy0, backx: worm || low ? wx0 - 2 : 56, backy: worm || low ? wy0 + 1 : 62 };
       drawWing(p, a, ph, k, flap, true);
       p.g = 'body';
       drawTailShape(p, a, ph, k * 0.8, 0);
@@ -3015,15 +3041,17 @@ function buildCreature(ph: Pheno, o: DrawOpts): Pen {
       if (ph.tail !== 'stub' && ph.tail !== 'fan') drawTailShape(p, { ...a, tx: a.tx + 2, ty: by + bry * 0.5 }, ph, k * 0.75, breathe);
       p.part = 'main';
       const fish: Body = { hull: [[48, by, brx, bry], ...(Math.abs(tqA) > 0.05 ? [bulge] : [])] };
-      // A ray's great fins sweep up and down from its flanks, rising and falling as it swims.
-      if (ray) {
-        const up = sw * 5 + breathe * 2;
-        p.path(`M${f(48 - brx * 0.5)} ${f(by - bry * 0.3)}Q${f(46)} ${f(by - 24 * b - up)} ${f(60)} ${f(by - 22 * b - up)}Q${f(56)} ${f(by - 8 * b)} ${f(48 + brx * 0.7)} ${f(by - bry * 0.2)}Z`, pal.accent);
-        p.path(`M${f(48 - brx * 0.4)} ${f(by + bry * 0.3)}Q${f(46)} ${f(by + 20 * b + up * 0.6)} ${f(58)} ${f(by + 18 * b + up * 0.6)}Q${f(54)} ${f(by + 7 * b)} ${f(48 + brx * 0.6)} ${f(by + bry * 0.2)}Z`, shade(pal.accent, -0.1));
-      }
+      // A ray is one flat kite of a body: broad wings swept back from the head to rounded tips, rising and falling
+      // as it swims. Drawn in the body's own colour so wings and body are one shape with one outline.
+      const up = sw * 5 + breathe * 2;
+      const nose: [number, number] = [48 + brx * 0.85, by], tail0: [number, number] = [48 - brx * 0.85, by + 1];
+      const tipU: [number, number] = [41, by - 25 * b - up], tipD: [number, number] = [44, by + 17 * b + up * 0.6];
+      const rayPath = `M${f(nose[0])} ${f(nose[1])}Q${f(54)} ${f(by - 12 * b)} ${f(tipU[0] + 3)} ${f(tipU[1])}Q${f(tipU[0] - 4)} ${f(tipU[1] + 2)} ${f(tipU[0] - 3)} ${f(tipU[1] + 7)}Q${f(36)} ${f(by - 6 * b)} ${f(tail0[0])} ${f(tail0[1])}Q${f(36)} ${f(by + 6 * b)} ${f(tipD[0] - 3)} ${f(tipD[1] - 5)}Q${f(tipD[0] - 3)} ${f(tipD[1] + 1)} ${f(tipD[0] + 2)} ${f(tipD[1])}Q${f(54)} ${f(by + 8 * b)} ${f(nose[0])} ${f(nose[1])}Z`;
+      if (ray) fish.hull!.push([45, by - 12 * b - up * 0.5, 9 * b, 11 * b], [47, by + 9 * b + up * 0.3, 8 * b, 8 * b]);
       // A shark's tall fin stands on its back.
       if (shark) p.path(`M${f(48 - brx * 0.25)} ${f(by - bry * 0.8)}Q${f(46 - brx * 0.05)} ${f(by - bry * 1.9)} ${f(48 - brx * 0.32)} ${f(by - bry * 2.3)}Q${f(48 + brx * 0.1)} ${f(by - bry * 1.3)} ${f(48 + brx * 0.25)} ${f(by - bry * 0.85)}Z`, pal.accent);
       coatRim(p, ph, fish, cz);
+      if (ray) p.path(rayPath, pal.base);
       p.ell(48, by, brx, bry, pal.base);
       if (Math.abs(tqA) > 0.05) p.ell(...bulge, pal.base);
       twoTone(p, ph, fish, [48, by - bry * 0.08], [0, -1], cz);
@@ -3061,7 +3089,8 @@ function buildCreature(ph: Pheno, o: DrawOpts): Pen {
       p.ell(50 - rx * 0.75, cy + ry * 0.6 - wv, 3.4 * ls * lw, 3 * ls * lw, socks ? sockOf(far) : limbFar);
       p.g = 'body';
       // Forms: a jellyfish bell trailing tentacles, a wisp tapering to a curling tail, an orb with a ring round it,
-      // and a cloud of puffs.
+      // and a cloud of puffs. None of them wears the tail gene: tentacles, the wisp's own tail, the ring and a trail
+      // of puffs take its place (the gene is still carried).
       const ff = ph.form ?? 'base', jelly = ff === 'jelly', wisp = ff === 'wisp', orb = ff === 'orbiter', cloud = ff === 'cloudlet';
       const puffs: [number, number, number, number][] = cloud ? [[50, cy - ry * 0.1, rx * 0.62, ry * 0.64], [50 - rx * 0.72, cy + ry * 0.3, rx * 0.5, ry * 0.5], [50 + rx * 0.74, cy + ry * 0.26, rx * 0.5, ry * 0.52], [50 - rx * 0.05, cy + ry * 0.62, rx * 0.58, ry * 0.46], [50 + rx * 0.42, cy - ry * 0.62, rx * 0.42, ry * 0.42], [50 - rx * 0.45, cy - ry * 0.45, rx * 0.4, ry * 0.4]] : [];
       const dome: Body = { hull: cloud ? puffs : orb ? [[50, cy, rx * 0.95, rx * 0.95]] : jelly ? [[50, cy - ry * 0.05, rx * 1.05, ry * 0.85]] : [[50, cy + ry * 0.05, rx * 0.99, ry * 1.04]] };
@@ -3087,7 +3116,13 @@ function buildCreature(ph: Pheno, o: DrawOpts): Pen {
       coatSkin(p, ph, dome, cz * 0.9);
       shadeForm(p, 50, cy + ry * 0.1, rx * 0.86, ry * 0.8);
       if (orb) { p.g = 'front'; p.line(ringArc(ry * 0.6), shade(pal.accent, -0.25), 4.2 * b); p.line(ringArc(ry * 0.6), pal.accent, 2.6 * b); p.g = 'body'; }
-      if (ph.tail !== 'stub') drawTail(p, { ...a, tx: 50 - rx * 0.5, ty: cy + ry * 1.2, tdir: -0.6 }, ph, k * 0.7, wv);
+      if (cloud) {
+        // A cloud trails a few shrinking puffs behind it instead of a tail.
+        const was = p.part; p.part = 'tail';
+        p.pivots.tail = p.at(50 - rx * 0.9, cy + ry * 0.5);
+        for (const [dx, dy, r2] of [[-1.25, 0.72, 0.3], [-1.62, 0.95, 0.21], [-1.9, 1.12, 0.14]]) p.ell(50 + rx * dx, cy + ry * dy + wv * 0.5, rx * r2, rx * r2 * 0.9, pal.base);
+        p.part = was;
+      } else if (ph.tail !== 'stub' && !jelly && !wisp && !orb) drawTail(p, { ...a, tx: 50 - rx * 0.5, ty: cy + ry * 1.2, tdir: -0.6 }, ph, k * 0.7, wv);
       // The near nub of an arm: forward to strike, up to cast.
       p.ell(50 + rx * 0.95 + reach * 4, cy + ry * 0.45 + wv - raise * ry * 0.7 - reach * 2, 3.6 * ls * lw, 3.2 * ls * lw, socks ? pal.sock : pal.limb);
     }
