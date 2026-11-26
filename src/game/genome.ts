@@ -1,5 +1,6 @@
 // The genome: gene slots with two alleles each, simple dominant/recessive for traits, averaged for numbers.
 // One genome drives looks, stats and moves.
+import { FORMS, formDef, formsOf } from './data/forms';
 import { ELEMENTS, ELEMENT_IDS, ElementId } from './data/elements';
 
 export type Rng = () => number;
@@ -129,6 +130,11 @@ export interface Genome {
   headSize: Pair<number>;
   /** and the body's length, compact and round (-2) to long (+2). */
   bodyLen: Pair<number>;
+  /**
+   * Body form within the plan (see data/forms): each allele belongs to the plan of the matching `skel` allele. A form
+   * only shows on a creature of its own plan; named forms are dominant over the plain 'base'.
+   */
+  form?: Pair<string>;
 }
 
 /** What actually shows. */
@@ -169,6 +175,8 @@ export interface Pheno {
   neck?: number;
   headSize?: number;
   bodyLen?: number;
+  /** Body form id within the plan, 'base' for the plan's plain shape. */
+  form?: string;
 }
 
 function dom<T>(order: readonly T[], pair: Pair<T>): T {
@@ -206,8 +214,21 @@ export function express(g: Genome): Pheno {
     neck: g.neck ? avg(g.neck) / 2 : 0,
     headSize: g.headSize ? avg(g.headSize) / 2 : 0,
     bodyLen: g.bodyLen ? avg(g.bodyLen) / 2 : 0,
+    form: expressForm(g),
   };
 }
+/** The form that shows: a named form of the expressed plan if either allele carries one (the earlier-listed wins). */
+function expressForm(g: Genome): string {
+  if (!g.form) return 'base';
+  const skel = dom(SKELETONS, g.skel);
+  const ok = g.form.filter(f => formDef(f)?.skel === skel);
+  if (!ok.length) return 'base';
+  return ok.sort((x, y) => FORMS.findIndex(f => f.id === x) - FORMS.findIndex(f => f.id === y))[0];
+}
+/** A name for the body: the form's if it has one, otherwise the plan's. */
+export const bodyName = (ph: { skel: Skeleton; form?: string }) => formDef(ph.form)?.name ?? SKELETON_NAMES[ph.skel];
+/** A random form allele for a plan: the plain shape or any of its named forms, equally likely. */
+export const rollForm = (rng: Rng, skel: Skeleton) => pick(rng, ['base', ...formsOf(skel).map(f => f.id)]);
 
 /** Parts an element tends to bring, used when making wild creatures so they look like their type. */
 const EL_PARTS: Partial<Record<ElementId, Partial<Record<PartKey, string[]>>>> = {
@@ -264,6 +285,8 @@ export function fillShapes(g: Genome, key: string) {
   for (let i = 0; i < k.length; i++) h = Math.imul(h ^ k.charCodeAt(i), 16777619);
   const r = mulberry32(h >>> 0);
   for (const s of SHAPE_GENES) if (!g[s]) g[s] = [rollShape(r), rollShape(r)];
+  // Body forms came after the silhouette genes: rolled last from the same stream, so those stay as they were.
+  if (!g.form) g.form = [rollForm(r, g.skel[0]), rollForm(r, g.skel[1])];
   return g;
 }
 /** A name for a proportion allele (-2..2) or an expressed value (-1..1, pass it times 2). */
@@ -389,6 +412,7 @@ function mutateAllele(rng: Rng, g: Genome, key: keyof Genome, idx: 0 | 1) {
     case 'stance': g.stance[idx] = rint(rng, 0, 3); break;
     case 'girth': g.girth[idx] = clamp(g.girth[idx] + (rng() < 0.5 ? 1 : -1), -2, 2); break;
     case 'height': g.height[idx] = clamp(g.height[idx] + (rng() < 0.5 ? 1 : -1), -2, 2); break;
+    case 'form': g.form = g.form ?? ['base', 'base']; g.form[idx] = rollForm(rng, g.skel[idx]); break;
     case 'torso': case 'neck': case 'headSize': case 'bodyLen': g[key][idx] = clamp(g[key][idx] + (rng() < 0.5 ? 1 : -1), -2, 2); break;
     case 'shiny': g.shiny[idx] = 1; break;
     case 'bias': break;
@@ -396,7 +420,7 @@ function mutateAllele(rng: Rng, g: Genome, key: keyof Genome, idx: 0 | 1) {
   }
 }
 
-const GENE_KEYS: (keyof Genome)[] = ['skel', 'el1', 'el2', 'head', 'eyes', 'horns', 'wings', 'tail', 'pattern', 'tone', 'build', 'hp', 'atk', 'def', 'spd', 'growth', 'slots', 'leg', 'mark', 'hue', 'stance', 'girth', 'height', ...LATE_PARTS, 'shiny', ...SHAPE_GENES];
+const GENE_KEYS: (keyof Genome)[] = ['skel', 'el1', 'el2', 'head', 'eyes', 'horns', 'wings', 'tail', 'pattern', 'tone', 'build', 'hp', 'atk', 'def', 'spd', 'growth', 'slots', 'leg', 'mark', 'hue', 'stance', 'girth', 'height', ...LATE_PARTS, 'shiny', ...SHAPE_GENES, 'form'];
 
 /** Each parent passes one random allele per gene slot. Returns the child genome and how many genes mutated. */
 export function breed(rng: Rng, mom: Genome, dad: Genome, o: BreedOpts = {}): { g: Genome; mutations: number } {
@@ -427,6 +451,7 @@ export function breed(rng: Rng, mom: Genome, dad: Genome, o: BreedOpts = {}): { 
     neck: pair(mom.neck ?? [0, 0], dad.neck ?? [0, 0]),
     headSize: pair(mom.headSize ?? [0, 0], dad.headSize ?? [0, 0]),
     bodyLen: pair(mom.bodyLen ?? [0, 0], dad.bodyLen ?? [0, 0]),
+    form: pair(mom.form ?? ['base', 'base'], dad.form ?? ['base', 'base']),
     bias: [0, 1, 2, 3, 4].map(i => [biasFrom(mom, o.momMoves, i), biasFrom(dad, o.dadMoves, i)] as Pair<string | null>),
   };
   let mutations = 0;
@@ -503,7 +528,7 @@ export function starterGenome(el: ElementId, skel: Skeleton, parts: Partial<Reco
     stance: [0, 0],
     girth: [0, 0],
     height: [0, 0],
-    torso: [0, 0], neck: [0, 0], headSize: [0, 0], bodyLen: [0, 0],
+    torso: [0, 0], neck: [0, 0], headSize: [0, 0], bodyLen: [0, 0], form: ['base', 'base'],
     ...lateParts(k => same(parts[k] ?? STARTER_LOOKS[k] ?? PARTS[k][0])),
     shiny: [0, 0],
   };

@@ -6,7 +6,7 @@ import { ELEMENTS } from '../game/data/elements';
 import { MOVES, RARITY_COLORS, RARITY_NAMES, strikeFor } from '../game/data/moves';
 import { Creature, MAX_LEVEL, PedNode, STAGE_NAMES, XpResult, buildLabel, slotRarities, stageLevels, stageOf, statsFor, typeLabel, xpToNext } from '../game/creature';
 import { NAME_MAX, expandRoster, release, releaseMany, releaseProblem, releaseValue, renameCreature, rosterExpandCost, train, trainCost, useScan } from '../game/economy';
-import { BODYLEN_NAMES, FRAME_NAMES, HEADSIZE_NAMES, HEIGHT_NAMES, NECK_NAMES, TORSO_NAMES, PartKey, PARTS, PART_KEYS, Pheno, PART_LABELS, SKELETON_NAMES, shapeName, stanceName, STAT_KEYS, STAT_LABELS, express, rareCarrierCount, starRating } from '../game/genome';
+import { BODYLEN_NAMES, bodyName, FRAME_NAMES, HEADSIZE_NAMES, HEIGHT_NAMES, NECK_NAMES, TORSO_NAMES, PartKey, PARTS, PART_KEYS, Pheno, PART_LABELS, SKELETON_NAMES, shapeName, stanceName, STAT_KEYS, STAT_LABELS, express, rareCarrierCount, starRating } from '../game/genome';
 import { TUT } from '../game/save';
 import { Bar, Btn, C, Card, CreatureTile, CreatureView, H, LiveCreature, Mark, MoveRow, P, SexMark, Stars, Title, TypeChips, st } from './kit';
 import { sfx } from './audio';
@@ -22,7 +22,7 @@ function PedCard({ n, label, size }: { n?: PedNode; label: string; size: number 
           <CreatureView ph={n.ph} stage={2} size={size} shadow={false} />
           <Text style={{ color: C.text, fontSize: 11, fontWeight: '700' }} numberOfLines={1}>{n.name}</Text>
           <Stars n={n.stars} size={9} />
-          <Text style={{ color: C.dim, fontSize: 9, textAlign: 'center' }} numberOfLines={2}>{typeLabel(n.ph)}{'\n'}{SKELETON_NAMES[n.ph.skel]}</Text>
+          <Text style={{ color: C.dim, fontSize: 9, textAlign: 'center' }} numberOfLines={2}>{typeLabel(n.ph)}{'\n'}{bodyName(n.ph)}</Text>
         </>
       ) : <Text style={{ color: C.dim, fontSize: 11, marginTop: 10 }}>Unknown</Text>}
     </View>
@@ -100,7 +100,7 @@ export function CreatureDetail({ id, onClose }: { id: string | null; onClose: ()
             )}
             <Stars n={starRating(c.g)} size={20} />
             <View style={{ marginTop: 4 }}><TypeChips ph={ph} /></View>
-            <P dim style={{ marginTop: 4 }}>{SKELETON_NAMES[ph.skel]} · {buildLabel(ph.build)} · {c.origin === 'bred' ? 'Bred' : c.origin === 'starter' ? 'Starter' : 'Wild-born'}</P>
+            <P dim style={{ marginTop: 4 }}>{bodyName(ph)} · {buildLabel(ph.build)} · {c.origin === 'bred' ? 'Bred' : c.origin === 'starter' ? 'Starter' : 'Wild-born'}</P>
           </View>
 
           <Card style={{ marginTop: 12 }}>
@@ -175,7 +175,7 @@ export function CreatureDetail({ id, onClose }: { id: string | null; onClose: ()
               {carriers > 0 && !c.scanned ? <View style={[st.row, { gap: 4 }]}><Mark kind="carrier" size={11} /><Text style={{ color: C.accent2, fontSize: 12, fontWeight: '700' }}>Carries something rare</Text></View> : null}
             </View>
             {!c.scanned ? <P dim style={{ marginBottom: 6 }}>You see what shows. Each trait also has a hidden second gene. A scan lens reveals them all.</P> : null}
-            <GeneRow label="Body" shown={SKELETON_NAMES[ph.skel]} hid={c.scanned ? SKELETON_NAMES[hidden(c.g.skel, ph.skel) as keyof typeof SKELETON_NAMES] : undefined} scanned={c.scanned} />
+            <GeneRow label="Body" shown={bodyName(ph)} hid={c.scanned ? SKELETON_NAMES[hidden(c.g.skel, ph.skel) as keyof typeof SKELETON_NAMES] : undefined} scanned={c.scanned} />
             <GeneRow label="Element" shown={ELEMENTS[ph.el1].name} hid={c.scanned ? c.g.el1.filter(e => e !== ph.el1).map(e => ELEMENTS[e].name)[0] : undefined} scanned={c.scanned} />
             <GeneRow label="2nd element" shown={ph.el2 ? ELEMENTS[ph.el2].name : 'None'} hid={c.scanned ? c.g.el2.map(e => (e === 'none' ? 'None' : ELEMENTS[e].name)).filter(n => n !== (ph.el2 ? ELEMENTS[ph.el2].name : 'None'))[0] : undefined} scanned={c.scanned} />
             {PART_KEYS.map(k => { const v = ph[k] ?? PARTS[k][0]; return <GeneRow key={k} label={PART_LABELS[k]} shown={capital(v) + (unseen(k, ph) ? ` · ${unseen(k, ph)}` : '')} hid={c.scanned && c.g[k] ? capital(hidden(c.g[k] as [string, string], v) ?? '') || undefined : undefined} scanned={c.scanned} />; })}

@@ -6,7 +6,7 @@ import { SfxName, sfx } from './audio';
 import { ELEMENTS } from '../game/data/elements';
 import { Creature, Egg, STAGE_NAMES, stageLevels, stageOf, typeLabel } from '../game/creature';
 import { BreedMats, INC_SLOT_COST, INC_UPGRADE, MAT_COST, breedCost, breedProblem, discardEgg, doBreed, eggValue, fillIncubators, forecast, hatchAll, hatchEgg, incubationMs, placeEgg, speedUp, speedUpCost, buyIncubator, upgradeIncubator } from '../game/economy';
-import { SKELETON_NAMES, express, starRating } from '../game/genome';
+import { SKELETON_NAMES, bodyName, express, starRating } from '../game/genome';
 import { TUT } from '../game/save';
 import { Bar, Breathing, Btn, C, Card, CreatureTile, CreatureView, EggView, H, LiveCreature, Mark, P, SexMark, Stars, Title, TypeChips, mixHex, st } from './kit';
 import { F, FadeIn, Glow, Grad, Icon, IconName, ND, haptic, pulse, shadow, useLoop, usePress } from './look';
@@ -263,7 +263,7 @@ function HatchReveal({ c, onClose }: { c: Creature; onClose: () => void }) {
                 </View>
               ) : null}
               <View style={{ marginVertical: 7 }}><TypeChips ph={ph} /></View>
-              <P dim>{SKELETON_NAMES[ph.skel]} · {c.origin === 'bred' ? 'Bred' : 'Wild-born'}</P>
+              <P dim>{bodyName(ph)} · {c.origin === 'bred' ? 'Bred' : 'Wild-born'}</P>
               {c.mom && c.dad ? <P dim>Child of {c.mom.name} and {c.dad.name}</P> : null}
               <Btn style={{ marginTop: 16, minWidth: 190 }} kind="gold" label="Welcome!" onPress={onClose} />
             </Animated.View>

@@ -433,6 +433,31 @@ function flame(p: Pen, x: number, y: number, r: number, c1: string, c2: string) 
   p.path(`M${f(x - r * 0.25)} ${f(y + r * 0.4)}Q${f(x - r * 0.5)} ${f(y - r * 0.2)} ${f(x)} ${f(y - r * 0.8)}Q${f(x + r * 0.45)} ${f(y - r * 0.1)} ${f(x + r * 0.25)} ${f(y + r * 0.4)}Z`, c2, { line: false });
 }
 
+/**
+ * Four-legged body forms. Body ellipses are given relative to the body's centre and half-sizes: [dx, dy, rx, ry]
+ * as fractions of brx / bry. `neck` places the head: x forward as a fraction of brx, and how far above the plain
+ * height it rides; `nw` scales the neck's width at the body and at the head. `lift` raises the body on longer legs
+ * (negative: shorter legs), `legW` thickens them, `tail` scales the tail.
+ */
+interface QuadForm {
+  len: number; dep: number; chest: number[]; rump: number[]; extra?: number[][];
+  nx: number; ny: number; nw: [number, number]; neckFrom?: [number, number]; head: number; lift: number; legW: number; tail: number;
+}
+const QUAD_BASE: QuadForm = { len: 1, dep: 1, chest: [0.52, 0.08, 0.52, 1], rump: [-0.58, -0.04, 0.46, 0.98], nx: 0.82, ny: 0, nw: [1, 1], head: 1, lift: 0, legW: 1, tail: 1 };
+const QUAD_FORMS: Record<string, QuadForm> = {
+  base: QUAD_BASE,
+  // A deep chest, a waist that tucks up to small high hips, long legs, the head carried forward.
+  canine: { len: 1.02, dep: 0.82, chest: [0.5, 0.16, 0.56, 1.2], rump: [-0.62, -0.18, 0.4, 0.78], nx: 0.98, ny: 2, nw: [0.85, 0.8], head: 0.95, lift: 5, legW: 0.82, tail: 1.1 },
+  // Long and low and supple: a long body slung between the shoulders and the haunches, a small head, a long tail.
+  feline: { len: 1.24, dep: 0.78, chest: [0.55, 0.06, 0.46, 0.98], rump: [-0.6, -0.08, 0.46, 1.04], nx: 0.95, ny: -4, nw: [0.8, 0.75], head: 0.84, lift: -1, legW: 0.88, tail: 1.35 },
+  // Massive and round, a hump over the shoulders, short thick legs, the head held low.
+  ursine: { len: 1.04, dep: 1.3, chest: [0.46, 0.08, 0.6, 1.02], rump: [-0.55, 0.02, 0.56, 1.0], extra: [[0.22, -0.6, 0.55, 0.58]], nx: 0.86, ny: -5, nw: [1.15, 1.05], head: 0.92, lift: -4, legW: 1.38, tail: 0.5 },
+  // All front: a huge chest and shoulder hump over slim hindquarters, a short thick neck, the head low and forward.
+  bovine: { len: 1.02, dep: 1.12, chest: [0.44, 0.12, 0.64, 1.28], rump: [-0.62, -0.1, 0.4, 0.74], extra: [[0.3, -0.72, 0.44, 0.62]], nx: 0.98, ny: -6, nw: [1.3, 1.2], neckFrom: [0.7, -0.35], head: 1.05, lift: 0, legW: 1.22, tail: 0.85 },
+  // A round body on pillar legs, and a long neck rising high to a small head.
+  longneck: { len: 0.98, dep: 1.18, chest: [0.46, 0.06, 0.56, 1.0], rump: [-0.55, 0, 0.52, 1.0], nx: 1.12, ny: 26, nw: [0.72, 0.55], neckFrom: [0.62, -0.5], head: 0.74, lift: 4, legW: 1.32, tail: 1.2 },
+};
+
 function drawTail(p: Pen, a: Anchors, ph: Pheno, k: number, sway: number) {
   const was = p.part;
   p.part = 'tail';
@@ -2446,7 +2471,8 @@ function buildCreature(ph: Pheno, o: DrawOpts): Pen {
   const gw = ph.girth ?? 0, ht = ph.height ?? 0;
   const legged = ph.skel === 'biped' || ph.skel === 'quad' || ph.skel === 'multi';
   // (Lying knocked out, every creature rests on the ground whatever its leg length.)
-  const rise = legged && !o.ko ? ht * (ph.skel === 'biped' ? 6 : 8) : 0;
+  const QF = ph.skel === 'quad' ? QUAD_FORMS[ph.form ?? 'base'] ?? QUAD_BASE : QUAD_BASE;
+  const rise = legged && !o.ko ? ht * (ph.skel === 'biped' ? 6 : 8) + QF.lift : 0;
   const lw = 1 + 0.28 * gw;
   /** Size of coat details: fur scallops, scales, lumps. */
   const cz = 0.95 * b;
@@ -2704,15 +2730,21 @@ function buildCreature(ph: Pheno, o: DrawOpts): Pen {
       break;
     }
     case 'quad': {
-      const by = 63, brx = 23 * b * (1 + 0.06 * gw + 0.08 * ht + 0.26 * bl), bry = 13.5 * b * (1 + 0.25 * gw - 0.05 * ht - 0.08 * bl);
-      const hr = 12 * hs;
+      const F = QF, Ls = ls * F.legW;
+      const by = 63, brx = 23 * b * F.len * (1 + 0.06 * gw + 0.08 * ht + 0.26 * bl), bry = 13.5 * b * F.dep * (1 + 0.25 * gw - 0.05 * ht - 0.08 * bl);
+      const hr = 12 * hs * F.head;
       // The neck gene carries the head up and forward on a long neck, or low into the shoulders.
-      const hx = 48 + brx * 0.82 + sp.hdx + nk * 5, hy = by - bry * 0.75 - hr * 0.4 + breathe * 0.4 + sp.hdy - nk * (nk > 0 ? 11 : 5);
+      // (Never so high that the head, and whatever grows on it, leaves the top of the picture.)
+      const hx = 48 + brx * F.nx + sp.hdx + nk * 5, hy = Math.max(hr * 2.3 + 7, by - bry * 0.75 - hr * 0.4 - F.ny + breathe * 0.4 + sp.hdy - nk * (nk > 0 ? 11 : 5));
       // Chest and rump: the torso gene shifts the bulk forward (a humped, bull-like front) or back (heavy haunches).
-      const chest: [number, number, number, number] = [46 + brx * 0.52, by + bry * (0.08 - 0.16 * tq), brx * 0.52 * (1 + 0.2 * tq), bry * (1 + 0.42 * tq)];
-      const rump: [number, number, number, number] = [46 - brx * 0.58, by - bry * (0.04 + 0.22 * Math.max(0, -tq)), brx * 0.46 * (1 - 0.24 * tq), bry * 0.98 * (1 - 0.36 * tq)];
-      // A top-heavy build carries a hump over the shoulders.
-      const hump: [number, number, number, number][] = tq > 0.05 ? [[46 + brx * 0.3, by - bry * 0.5, brx * 0.42, bry * 0.62 * tq]] : [];
+      const [cx0, cy0, crx, cry] = F.chest, [rx0, ry0, rrx, rry] = F.rump;
+      const chest: [number, number, number, number] = [46 + brx * cx0, by + bry * (cy0 - 0.16 * tq), brx * crx * (1 + 0.2 * tq), bry * cry * (1 + 0.42 * tq)];
+      const rump: [number, number, number, number] = [46 + brx * rx0, by + bry * (ry0 - 0.22 * Math.max(0, -tq)), brx * rrx * (1 - 0.24 * tq), bry * rry * (1 - 0.36 * tq)];
+      // A top-heavy build carries a hump over the shoulders; some forms always do.
+      const hump: [number, number, number, number][] = [
+        ...(F.extra ?? []).map(([dx, dy, ex, ey]) => [46 + brx * dx, by + bry * dy, brx * ex, bry * ey * (1 + 0.3 * tq)] as [number, number, number, number]),
+        ...(tq > 0.05 ? [[46 + brx * 0.3, by - bry * 0.5, brx * 0.42, bry * 0.62 * tq] as [number, number, number, number]] : []),
+      ];
       lean(46 + brx * (sp.px ?? 0), by, by + bry * 1.08);
       a = { flatBack: true, back: ellFrame(46, by, brx, bry, -Math.PI / 2 - 0.3), hx, hy, hr, bx: 46, by, brx, bry, tx: 46 - brx * 0.92, ty: by - bry * 0.2, tdir: 0.5, wx: 44, wy: by - bry * 0.7, backx: 40, backy: by - bry * 0.95 };
       drawWing(p, a, ph, k, flap, true);
@@ -2720,23 +2752,24 @@ function buildCreature(ph: Pheno, o: DrawOpts): Pen {
       const hip = by + bry * 0.3;
       const fx = 46 + brx * 0.55, rx = 46 - brx * 0.6;
       p.g = 'back';
-      leg(fx + 4, hip, fx + 4 - sw * 6 + ft, 87.8, 7.5 * ls, 5 * ls, far, undefined, undefined, -0.7, liftB);
-      freePaw(fx + 4 - sw * 6 + ft, 89.3, 5.2 * ls, far, liftB);
-      leg(rx + 5, hip, rx + 5 + sw * 6 - ft, 87.8, 8.5 * ls, 5 * ls, far, rx + 5 - 3 * ls + sw * 3, 80, -1, liftA);
-      freePaw(rx + 5 + sw * 6 - ft, 89.3, 5.2 * ls, far, liftA);
+      leg(fx + 4, hip, fx + 4 - sw * 6 + ft, 87.8, 7.5 * Ls, 5 * Ls, far, undefined, undefined, -0.7, liftB);
+      freePaw(fx + 4 - sw * 6 + ft, 89.3, 5.2 * Ls, far, liftB);
+      leg(rx + 5, hip, rx + 5 + sw * 6 - ft, 87.8, 8.5 * Ls, 5 * Ls, far, rx + 5 - 3 * Ls + sw * 3, 80, -1, liftA);
+      freePaw(rx + 5 + sw * 6 - ft, 89.3, 5.2 * Ls, far, liftA);
       p.g = 'body';
-      drawTail(p, a, ph, k, breathe);
+      drawTail(p, a, ph, k * F.tail, breathe);
       // A front paw swipes forward on an attack.
       // A front paw swipes forward on an attack, and lifts off the ground when rearing up.
       const pawX = fx - 2 + sw * 6 + reach * 12 + raise * 4 + ft, pawY = 87.8 - reach * 9 - raise * 6;
-      leg(fx - 2, hip, pawX, pawY, 8.5 * ls, 5.6 * ls, pal.base, undefined, undefined, -0.7, liftA);
-      freePaw(pawX, pawY + 1.5, 5.8 * ls, pal.base, liftA);
+      leg(fx - 2, hip, pawX, pawY, 8.5 * Ls, 5.6 * Ls, pal.base, undefined, undefined, -0.7, liftA);
+      freePaw(pawX, pawY + 1.5, 5.8 * Ls, pal.base, liftA);
       // The hind leg is thick at the haunch and bends back at the hock.
-      leg(rx - 1, hip - 1, rx - 1 - sw * 6 - ft, 87.8, 11.5 * ls, 5.6 * ls, pal.base, rx - 1 - 4 * ls - sw * 3, 80, -1, liftB);
-      freePaw(rx - 1 - sw * 6 - ft, 89.3, 5.8 * ls, pal.base, liftB);
+      leg(rx - 1, hip - 1, rx - 1 - sw * 6 - ft, 87.8, 11.5 * Ls, 5.6 * Ls, pal.base, rx - 1 - 4 * Ls - sw * 3, 80, -1, liftB);
+      freePaw(rx - 1 - sw * 6 - ft, 89.3, 5.8 * Ls, pal.base, liftB);
       const trunk: Body = { hull: [[46, by, brx, bry], chest, rump, ...hump] };
       coatRim(p, ph, trunk, cz);
-      p.taper(46 + brx * 0.6, by - bry * 0.3, hx - hr * 0.3, hy + hr * 0.5, 13 * b * (1 - 0.12 * Math.max(0, nk)), 9 * b * (1 - 0.1 * Math.max(0, nk)), pal.base);
+      const [nfx, nfy] = F.neckFrom ?? [0.6, -0.3];
+      p.taper(46 + brx * nfx, by + bry * nfy, hx - hr * 0.3, hy + hr * 0.5, 13 * b * F.nw[0] * (1 - 0.12 * Math.max(0, nk)), 9 * b * F.nw[1] * (1 - 0.1 * Math.max(0, nk)), pal.base);
       p.ell(46, by, brx, bry, pal.base);
       // A deeper chest and a rounded rump break up the plain oval.
       p.ell(...chest, pal.base);
