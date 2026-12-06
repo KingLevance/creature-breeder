@@ -181,6 +181,8 @@ class Pen {
   mouth: [number, number] | null = null;
   /** Drawing for the live rig: the tail and wings are drawn at rest, and the app moves them. */
   rig = false;
+  /** Drawn in the sleeker grown-up style (see ART): angular eyes, a smaller head, darker limbs. */
+  cool = false;
   /** Where the eyes look: -1 back, 0 ahead, 1 forward. */
   look = 0;
   constructor(public pal: Palette) {}
@@ -763,6 +765,69 @@ function irisColor(ph: Pheno): string {
   return hslToHex(h + (ph.el2 ? 0 : 165), Math.max(0.6, sat), 0.47);
 }
 
+/**
+ * Art direction. With `cool` on, a creature grows out of its round, wide-eyed baby look: from adulthood it has
+ * sharp, half-lidded eyes with a big coloured iris, a smaller head on longer legs, darker limbs, and angular
+ * face markings. Babies and juveniles stay cute.
+ */
+export const ART = { cool: false };
+export function setArtStyle(cool: boolean) { ART.cool = cool; }
+
+/** The part of an ellipse on the same side of the line A→B as the point K, as a closed path ('' if none of it). */
+function cutEllipse(cx: number, cy: number, rx: number, ry: number, ax: number, ay: number, bx: number, by: number, kx: number, ky: number): string {
+  const x1 = (ax - cx) / rx, y1 = (ay - cy) / ry, dx = (bx - ax) / rx, dy = (by - ay) / ry;
+  const side = (x: number, y: number) => Math.sign(dx * (y - y1) - dy * (x - x1));
+  const want = side((kx - cx) / rx, (ky - cy) / ry) || 1;
+  const A = dx * dx + dy * dy, B = 2 * (x1 * dx + y1 * dy), C = x1 * x1 + y1 * y1 - 1, D = B * B - 4 * A * C;
+  if (D <= 1e-9) return side(0, 0) === want ? `M${f(cx - rx)} ${f(cy)}A${f(rx)} ${f(ry)} 0 1 1 ${f(cx + rx)} ${f(cy)}A${f(rx)} ${f(ry)} 0 1 1 ${f(cx - rx)} ${f(cy)}Z` : '';
+  const t1 = (-B - Math.sqrt(D)) / (2 * A), t2 = (-B + Math.sqrt(D)) / (2 * A);
+  const p1 = [x1 + dx * t1, y1 + dy * t1], p2 = [x1 + dx * t2, y1 + dy * t2];
+  const th1 = Math.atan2(p1[1], p1[0]), th2 = Math.atan2(p2[1], p2[0]);
+  const span = (((th1 - th2) % TAU) + TAU) % TAU, mid = th2 + span / 2;
+  const cw = side(Math.cos(mid), Math.sin(mid)) === want, large = (cw ? span : TAU - span) > Math.PI ? 1 : 0;
+  const P = (q: number[]) => `${f(cx + q[0] * rx)} ${f(cy + q[1] * ry)}`;
+  return `M${P(p1)}L${P(p2)}A${f(rx)} ${f(ry)} 0 ${large} ${cw ? 1 : 0} ${P(p1)}Z`;
+}
+
+/**
+ * Grown-up eyes: each is cut by a straight, slanted upper lid (high at the outer corner, low toward the nose), so
+ * the look is level and sure of itself instead of round and startled. A big coloured iris with a narrow pupil
+ * fills most of it, and the lid is one sharp dark stroke that runs past the outer corner.
+ */
+function coolEyes(p: Pen, x: number, y: number, r: number, ph: Pheno, pose: Pose) {
+  const c = p.pal, iris = irisColor(ph), mood = ph.mood ?? 'calm';
+  const glowy = ph.eyes === 'glow' || ph.el1 === 'shade' || ph.el1 === 'void' || ph.el1 === 'spirit';
+  const hot = pose === 'roar' || pose === 'attack';
+  // How steeply the lid slants, and how far it is lowered over the eye.
+  const slope = hot ? 0.75 : mood === 'fierce' ? 0.62 : ph.eyes === 'sleepy' ? 0.2 : mood === 'grumpy' ? 0.36 : 0.46;
+  const drop = pose === 'guard' ? 0.2 : ph.eyes === 'sleepy' || mood === 'grumpy' ? 0.2 : 0;
+  const size = ph.eyes === 'big' ? 1.1 : 0.98;
+  EYES.forEach(([dx, dy, er0], i) => {
+    const s = i === 0 ? 1 : -1, ex = x + r * dx, ey = y + r * (dy + 0.04), er = r * er0 * size, rx = er * 1.12 * (i === 1 ? 0.86 : 1), ry = er;
+    const ox = ex - rx * 1.05 * s, oy = ey - ry * (0.35 + slope * 0.6 - drop), ix = ex + rx * 1.05 * s, iy = ey - ry * (0.35 - slope * 0.6 - drop);
+    const lidY = (px: number) => oy + ((px - ox) / (ix - ox)) * (iy - oy);
+    const cut = (cx: number, cy: number, ax: number, ay: number) => cutEllipse(cx, cy, ax, ay, ox, oy, ix, iy, ex, ey + ry * 2);
+    p.path(cut(ex, ey, rx, ry), glowy ? c.glow : '#ffffff');
+    if (glowy) {
+      const core = cut(ex + rx * 0.1, ey + ry * 0.1, rx * 0.5, ry * 0.5);
+      if (core) p.path(core, '#ffffff', { line: false, op: 0.75 });
+    } else {
+      const ir = Math.min(ry * 0.74, rx * 0.74), icx = ex + rx * (0.14 + p.look * 0.2), icy = ey + ry * 0.12;
+      const disc = cut(icx, icy, ir, ir);
+      if (disc) p.path(disc, iris, { line: false });
+      const ring = cut(icx, icy, ir * 0.72, ir * 0.72);
+      if (ring) p.path(ring, mix(iris, INK, 0.35), { line: false });
+      const pupil = ph.eyes === 'slit' ? cut(icx + ir * 0.05, icy, ir * 0.2, ir * 0.86) : cut(icx + ir * 0.05, icy, ir * 0.36, ir * 0.58);
+      if (pupil) p.path(pupil, INK, { line: false });
+      const gx = icx - ir * 0.42;
+      p.dot(gx, Math.max(icy - ir * 0.3, lidY(gx) + ir * 0.36), ir * 0.2, '#ffffff');
+    }
+    // The lid: a dark stroke along the cut, thicker toward the outer corner and running on past it to a point.
+    const L = Math.hypot(ix - ox, iy - oy) || 1, ux = (ix - ox) / L, uy = (iy - oy) / L, th = ry * 0.3;
+    p.poly([[ox - ux * rx * 0.5, oy - uy * rx * 0.5 - th * 0.5], [ox, oy - th * 1.15], [ix + ux * rx * 0.05, iy - th * 0.55], [ix + ux * rx * 0.08, iy + th * 0.08], [ox, oy + th * 0.1]], c.out, { line: false });
+  });
+}
+
 function drawEyes(p: Pen, x: number, y: number, r: number, ph: Pheno, ko = false, pose: Pose = 'idle') {
   const c = p.pal;
   const spots = ph.eyes === 'multi' ? EYES_MULTI : EYES;
@@ -804,6 +869,7 @@ function drawEyes(p: Pen, x: number, y: number, r: number, ph: Pheno, ko = false
     if (pose === 'blink') moodFace(p, x, y, r, ph, ph.mood ?? 'calm', spots, false);
     return;
   }
+  if (p.cool && ph.eyes !== 'multi') { coolEyes(p, x, y, r, ph, pose); return; }
   const glowy = ph.eyes === 'glow' || ph.el1 === 'shade' || ph.el1 === 'void' || ph.el1 === 'spirit';
   const iris = irisColor(ph);
   // The resting expression shows at rest and through a blink; battle poses make their own faces.
@@ -1486,6 +1552,10 @@ function drawHead(p: Pen, a: Anchors, ph: Pheno, feat: number, ko = false, pose:
     // Cheek tufts behind the jaw, merging into the head's outline.
     p.poly([[hx - r * 0.5, hy + r * 0.05], [hx - r * 1.14, hy + r * 0.4], [hx - r * 0.8, hy + r * 0.5], [hx - r * 0.98, hy + r * 0.86], [hx - r * 0.45, hy + r * 0.72]], c.base);
   }
+  else if (p.cool && (ph.head === 'round' || ph.head === 'snout' || ph.head === 'eared' || ph.head === 'skull')) {
+    // Grown-up: the back of the jaw sweeps into two sharp points, so the head has an edge to it, not a ball's outline.
+    p.poly([[hx - r * 0.5, hy - r * 0.05], [hx - r * 1.3, hy + r * 0.22], [hx - r * 0.82, hy + r * 0.42], [hx - r * 1.08, hy + r * 0.84], [hx - r * 0.4, hy + r * 0.72]], c.base);
+  }
   if (ph.head === 'eared') {
     p.poly([[hx - r * 0.85, hy - r * 0.3], [hx - r * 0.75, hy - r * 1.45], [hx - r * 0.1, hy - r * 0.8]], c.base);
     p.poly([[hx + r * 0.1, hy - r * 0.8], [hx + r * 0.6, hy - r * 1.5], [hx + r * 0.85, hy - r * 0.45]], c.base);
@@ -1565,7 +1635,8 @@ function drawHead(p: Pen, a: Anchors, ph: Pheno, feat: number, ko = false, pose:
     // A pale patch over one eye.
     blob(p, hx + r * 0.12, hy - r * 0.12, r * 0.4, c.patch, looksRng(ph));
   }
-  if (ph.pattern === 'mask') p.ell(hx + r * 0.32, hy - r * 0.1, r * 0.62, r * 0.36, c.dark, { line: false, op: 0.75 });
+  if (ph.pattern === 'mask' && p.cool) p.poly([[hx - r * 0.86, hy - r * 0.4], [hx + r * 0.9, hy - r * 0.34], [hx + r * 0.96, hy + r * 0.1], [hx - r * 0.93, hy + r * 0.02]], c.dark, { line: false, op: 0.85 });
+  else if (ph.pattern === 'mask') p.ell(hx + r * 0.32, hy - r * 0.1, r * 0.62, r * 0.36, c.dark, { line: false, op: 0.75 });
   if (ph.ears === 'floppy' && ph.head !== 'eared') {
     // The near floppy ear hangs over the side of the head, so it gets its own outline against it.
     const g0 = p.g;
@@ -2499,6 +2570,9 @@ function buildCreature(ph: Pheno, o: DrawOpts): Pen {
   const p = new Pen(pal);
   p.rig = !!o.rig;
   p.look = o.look ?? 0;
+  const cool = (p.cool = ART.cool && o.stage >= 2);
+  // Grown-up colour blocking: the limbs go a shade darker than the body, unless a two-tone gene already colours them.
+  if (cool && pal.limb === pal.base) pal.limb = mix(pal.base, pal.dark, 0.5);
   const st = STAGE[Math.max(0, Math.min(4, o.stage))];
   const phase = o.phase ?? 0;
   const sw = o.walking ? Math.sin(phase * TAU) : 0;
@@ -2506,7 +2580,7 @@ function buildCreature(ph: Pheno, o: DrawOpts): Pen {
   const cw = o.walking ? Math.cos(phase * TAU) : 0;
   // Silhouette genes (-1..1): where the weight sits (pear .. top-heavy), neck length, head size, body length.
   const tq = ph.torso ?? 0, nk = ph.neck ?? 0, bl = ph.bodyLen ?? 0;
-  const b = st.body, hs = st.head * (1 + 0.2 * (ph.headSize ?? 0)), ls = st.limb, k = st.feat;
+  const b = st.body, hs = st.head * (cool ? 0.9 : 1) * (1 + 0.2 * (ph.headSize ?? 0)), ls = st.limb, k = st.feat;
   const liftA = Math.max(0, cw) * 4.5 * ls, liftB = Math.max(0, -cw) * 4.5 * ls;
   const bob = o.walking ? -1.8 * (1 - Math.abs(sw)) : 0;
   // On the live rig the app does the breathing, smoothly; drawn frames stay still.
@@ -2525,7 +2599,7 @@ function buildCreature(ph: Pheno, o: DrawOpts): Pen {
   // (Lying knocked out, every creature rests on the ground whatever its leg length.)
   const QF = ph.skel === 'quad' ? QUAD_FORMS[ph.form ?? 'base'] ?? QUAD_BASE : QUAD_BASE;
   const BF = ph.skel === 'biped' ? BIPED_FORMS[ph.form ?? 'base'] ?? BIPED_BASE : BIPED_BASE;
-  const rise = legged && !o.ko ? ht * (ph.skel === 'biped' ? 6 : 8) + QF.lift + BF.lift : 0;
+  const rise = legged && !o.ko ? ht * (ph.skel === 'biped' ? 6 : 8) + QF.lift + BF.lift + (cool ? 2.5 : 0) : 0;
   const lw = 1 + 0.28 * gw;
   /** Size of coat details: fur scallops, scales, lumps. */
   const cz = 0.95 * b;
