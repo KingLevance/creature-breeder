@@ -183,6 +183,10 @@ class Pen {
   rig = false;
   /** Drawn in the sleeker grown-up style (see ART): angular eyes, a smaller head, darker limbs. */
   cool = false;
+  /** In the grown-up style, the one feature (horns, crest or wings) this creature is known by. */
+  sig = '';
+  /** Size of a feature in the grown-up style: the signature one is drawn larger, the others smaller. */
+  fk(what: string) { return !this.cool || !this.sig ? 1 : this.sig === what ? 1.16 : 0.82; }
   /** Where the eyes look: -1 back, 0 ahead, 1 forward. */
   look = 0;
   constructor(public pal: Palette) {}
@@ -599,6 +603,7 @@ function drawWing(p: Pen, a: Anchors, ph: Pheno, k: number, flap: number, far: b
   // A glider's broad fins are its wings: a second pair on top of them would only clutter it (the gene is still carried).
   // A stinger's tail curls over its back, so wings there would pile up on it.
   if (ph.wings === 'none' || (ph.skel === 'aquatic' && ph.form === 'glider') || (ph.skel === 'multi' && ph.form === 'stinger')) return;
+  k *= p.fk('wings');
   const was = p.g, wasPart = p.part;
   p.g = far ? 'back' : 'front';
   p.part = far ? 'wingFar' : 'wingNear';
@@ -710,6 +715,7 @@ function drawWingShape(p: Pen, a: Anchors, ph: Pheno, k: number, flap: number, f
 
 function drawHorns(p: Pen, a: Anchors, ph: Pheno, k: number) {
   const c = p.pal;
+  k *= p.fk('horns');
   const { hx, hy, hr } = a;
   const top = hy - hr * 0.82;
   const bone = mix(c.light, '#fff6dc', 0.5);
@@ -770,7 +776,7 @@ function irisColor(ph: Pheno): string {
  * sharp, half-lidded eyes with a big coloured iris, a smaller head on longer legs, darker limbs, and angular
  * face markings. Babies and juveniles stay cute.
  */
-export const ART = { cool: false };
+export const ART = { cool: true };
 export function setArtStyle(cool: boolean) { ART.cool = cool; }
 
 /** The part of an ellipse on the same side of the line A→B as the point K, as a closed path ('' if none of it). */
@@ -1287,6 +1293,7 @@ function ellSpine(cx: number, cy: number, rx: number, ry: number, t0: number, t1
  */
 function drawCrest(p: Pen, ph: Pheno, sp: Spine, z: number) {
   const kind = ph.crest ?? 'none';
+  z *= p.fk('crest');
   // A sail and a pair of wings would both fill the back; the wings win.
   if (kind === 'none' || sp.length < 2 || (kind === 'sail' && ph.wings !== 'none')) return;
   const c = p.pal, g0 = p.g;
@@ -1625,6 +1632,8 @@ function drawHead(p: Pen, a: Anchors, ph: Pheno, feat: number, ko = false, pose:
       break;
     default:
       p.ell(hx, hy, r, r * 0.95, c.base); jaw();
+      // Grown-up: a pale muzzle and chin, matching the chest.
+      if (p.cool) p.ell(hx + r * 0.32, hy + r * 0.46, r * 0.6, r * 0.38, c.light, { line: false });
       shadeSkullJaw();
   }
   if (ph.twotone === 'dorsal') {
@@ -2572,15 +2581,22 @@ function buildCreature(ph: Pheno, o: DrawOpts): Pen {
   p.look = o.look ?? 0;
   const cool = (p.cool = ART.cool && o.stage >= 2);
   // Grown-up colour blocking: the limbs go a shade darker than the body, unless a two-tone gene already colours them.
-  if (cool && pal.limb === pal.base) pal.limb = mix(pal.base, pal.dark, 0.5);
+  if (cool && pal.limb === pal.base) pal.limb = mix(pal.base, pal.dark, 0.55);
+  if (cool) {
+    // One feature to be known by: of the horns, back crest and wings a creature has, one is picked (always the same
+    // one for the same creature) and drawn larger, and the rest are drawn smaller so they don't compete with it.
+    const have = [ph.horns !== 'none' ? 'horns' : '', (ph.crest ?? 'none') !== 'none' ? 'crest' : '', ph.wings !== 'none' ? 'wings' : ''].filter(Boolean);
+    if (have.length) p.sig = have[Math.floor(looksRng(ph)() * have.length) % have.length];
+  }
   const st = STAGE[Math.max(0, Math.min(4, o.stage))];
   const phase = o.phase ?? 0;
   const sw = o.walking ? Math.sin(phase * TAU) : 0;
   // While walking, each foot lifts as it swings forward, and the body rises as the feet pass under it.
   const cw = o.walking ? Math.cos(phase * TAU) : 0;
   // Silhouette genes (-1..1): where the weight sits (pear .. top-heavy), neck length, head size, body length.
-  const tq = ph.torso ?? 0, nk = ph.neck ?? 0, bl = ph.bodyLen ?? 0;
-  const b = st.body, hs = st.head * (cool ? 0.9 : 1) * (1 + 0.2 * (ph.headSize ?? 0)), ls = st.limb, k = st.feat;
+  // (A grown-up carries more of its weight in the chest and shoulders: an athletic build, not a round one.)
+  const tq0 = ph.torso ?? 0, tq = Math.min(1.2, tq0 + (cool ? 0.35 : 0)), nk = ph.neck ?? 0, bl = ph.bodyLen ?? 0;
+  const b = st.body, hs = st.head * (cool ? 0.87 : 1) * (1 + 0.2 * (ph.headSize ?? 0)), ls = st.limb, k = st.feat;
   const liftA = Math.max(0, cw) * 4.5 * ls, liftB = Math.max(0, -cw) * 4.5 * ls;
   const bob = o.walking ? -1.8 * (1 - Math.abs(sw)) : 0;
   // On the live rig the app does the breathing, smoothly; drawn frames stay still.
@@ -2599,7 +2615,7 @@ function buildCreature(ph: Pheno, o: DrawOpts): Pen {
   // (Lying knocked out, every creature rests on the ground whatever its leg length.)
   const QF = ph.skel === 'quad' ? QUAD_FORMS[ph.form ?? 'base'] ?? QUAD_BASE : QUAD_BASE;
   const BF = ph.skel === 'biped' ? BIPED_FORMS[ph.form ?? 'base'] ?? BIPED_BASE : BIPED_BASE;
-  const rise = legged && !o.ko ? ht * (ph.skel === 'biped' ? 6 : 8) + QF.lift + BF.lift + (cool ? 2.5 : 0) : 0;
+  const rise = legged && !o.ko ? ht * (ph.skel === 'biped' ? 6 : 8) + QF.lift + BF.lift + (cool ? 3.5 : 0) : 0;
   const lw = 1 + 0.28 * gw;
   /** Size of coat details: fur scallops, scales, lumps. */
   const cz = 0.95 * b;
@@ -2801,7 +2817,7 @@ function buildCreature(ph: Pheno, o: DrawOpts): Pen {
   switch (ph.skel) {
     case 'biped': {
       const F = BF, Ls = ls * F.legW, As = ls * F.armW, tqF = Math.max(-1, Math.min(1, tq + F.top));
-      const by = 64 - 3 * (b - 0.8) + F.dy, brx = 14.5 * b * F.len * (1 + 0.24 * gw - 0.04 * ht - 0.05 * bl), bry = 18 * b * F.dep * (1 + 0.12 * ht + 0.04 * gw + 0.12 * bl);
+      const by = 64 - 3 * (b - 0.8) + F.dy, brx = 14.5 * b * F.len * (cool ? 0.93 : 1) * (1 + 0.24 * gw - 0.04 * ht - 0.05 * bl), bry = 18 * b * F.dep * (1 + 0.12 * ht + 0.04 * gw + 0.12 * bl);
       const hr = 12.5 * hs * F.head;
       /** Scale an arm's reach (end and bend point) about its shoulder. */
       const reachArm = (sx: number, sy: number, [ex, ey, cx, cy]: number[]) => [sx + (ex - sx) * F.armLen, sy + (ey - sy) * F.armLen, sx + (cx - sx) * F.armLen, sy + (cy - sy) * F.armLen];
@@ -2847,6 +2863,8 @@ function buildCreature(ph: Pheno, o: DrawOpts): Pen {
       p.ell(48, by, brx, bry, pal.base);
       p.ell(...belly, pal.base);
       for (const sh of shoulders) p.ell(...sh, pal.base);
+      // Grown-up colour blocking: a pale chest panel down the front.
+      if (cool && ph.pattern !== 'belly') p.ell(48 + brx * 0.28, by + bry * 0.04, brx * 0.56, bry * 0.66, pal.light, { line: false, op: 0.9 });
       // A proud stance puffs the chest out.
       if (ph.stance === 2 && !o.ko) p.ell(48 + brx * 0.35, by - bry * 0.22, brx * 0.78, bry * 0.62, pal.base);
       twoTone(p, ph, torso, [48 - brx * 0.12, by], [-0.9, -0.44], cz);
@@ -2875,7 +2893,7 @@ function buildCreature(ph: Pheno, o: DrawOpts): Pen {
     }
     case 'quad': {
       const F = QF, Ls = ls * F.legW;
-      const by = 63, brx = 23 * b * F.len * (1 + 0.06 * gw + 0.08 * ht + 0.26 * bl), bry = 13.5 * b * F.dep * (1 + 0.25 * gw - 0.05 * ht - 0.08 * bl);
+      const by = 63, brx = 23 * b * F.len * (1 + 0.06 * gw + 0.08 * ht + 0.26 * bl), bry = 13.5 * b * F.dep * (cool ? 0.92 : 1) * (1 + 0.25 * gw - 0.05 * ht - 0.08 * bl);
       const hr = 12 * hs * F.head;
       // The neck gene carries the head up and forward on a long neck, or low into the shoulders.
       // (Never so high that the head, and whatever grows on it, leaves the top of the picture.)
@@ -2887,7 +2905,7 @@ function buildCreature(ph: Pheno, o: DrawOpts): Pen {
       // A top-heavy build carries a hump over the shoulders; some forms always do.
       const hump: [number, number, number, number][] = [
         ...(F.extra ?? []).map(([dx, dy, ex, ey]) => [46 + brx * dx, by + bry * dy, brx * ex, bry * ey * (1 + 0.3 * tq)] as [number, number, number, number]),
-        ...(tq > 0.05 ? [[46 + brx * 0.3, by - bry * 0.5, brx * 0.42, bry * 0.62 * tq] as [number, number, number, number]] : []),
+        ...(tq0 > 0.05 ? [[46 + brx * 0.3, by - bry * 0.5, brx * 0.42, bry * 0.62 * tq0] as [number, number, number, number]] : []),
       ];
       lean(46 + brx * (sp.px ?? 0), by, by + bry * 1.08);
       a = { flatBack: true, back: ellFrame(46, by, brx, bry, -Math.PI / 2 - 0.3), hx, hy, hr, bx: 46, by, brx, bry, tx: 46 - brx * 0.92, ty: by - bry * 0.2, tdir: 0.5, wx: 44, wy: by - bry * 0.7, backx: 40, backy: by - bry * 0.95 };
