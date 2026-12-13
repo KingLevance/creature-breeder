@@ -3,6 +3,7 @@
 // tools turn them into an SVG string, so the same drawing code feeds every screen.
 import { speciesDef } from '../game/data/species';
 import { lineDef } from '../game/data/lines';
+import { TRACED } from '../game/data/traced';
 import { ELEMENTS, ElementId } from '../game/data/elements';
 import type { Pheno, Skeleton } from '../game/genome';
 
@@ -2709,9 +2710,92 @@ export function lineForm(id: string | undefined, stage: number) {
  * A creature of a sprite line: its form's picture standing on the ground line, sized by its life stage, with a
  * shadow under it. Lying down, it tips over onto its back. The app animates the whole picture.
  */
+/** Shift a colour's hue (0..1 of a turn) and scale its saturation and brightness; greys keep their hue. */
+function recolourHex(hex: string, [dh, sm, vm]: [number, number, number]): string {
+  const v = parseInt(hex.slice(1), 16), r = ((v >> 16) & 255) / 255, g = ((v >> 8) & 255) / 255, b = (v & 255) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  let h = d === 0 ? 0 : mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  h = (h / 6 + 1) % 1;
+  let sat = mx === 0 ? 0 : d / mx, val = mx;
+  if (sat > 0.12) h = (h + dh) % 1;
+  sat = Math.min(1, sat * sm); val = Math.min(1, val * vm);
+  const i = Math.floor(h * 6), fr = h * 6 - i, P = val * (1 - sat), Q = val * (1 - fr * sat), T = val * (1 - (1 - fr) * sat);
+  const [R, G, B] = [[val, T, P], [Q, val, P], [P, val, T], [P, Q, val], [T, P, val], [val, P, Q]][i % 6];
+  return '#' + [R, G, B].map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join('');
+}
+/** Move every coordinate pair of path data (absolute M/Q/L/Z only, as the tracer writes it). */
+function mapPath(d: string, fn: (x: number, y: number) => [number, number]): string {
+  return d.replace(/(-?\d*\.?\d+) (-?\d*\.?\d+)/g, (_m, a, b) => { const [x, y] = fn(+a, +b); return `${f(x)} ${f(y)}`; });
+}
+
+/**
+ * A redrawn form (see data/traced): the sprite's design as smooth shapes, in parts. Legs step about the hips,
+ * the head bobs, turns into a bite and dips when hurt, a near arm swipes on an attack; the tail and wings go on
+ * their own rig parts so the app swings them. Eyes blink, squeeze shut when hurt, and cross out when knocked out.
+ */
+function buildTraced(ph: Pheno, o: DrawOpts, pal: Palette, fm: { slug: string; rc?: [number, number, number] }): Pen | null {
+  const t = TRACED[fm.slug.split('_')[0]];
+  if (!t) return null;
+  const p = new Pen(pal);
+  p.rig = !!o.rig;
+  const phase = o.phase ?? 0, sw = o.walking ? Math.sin(phase * TAU) : 0, pose = o.ko ? 'ko' : o.pose ?? 'idle';
+  const size = [56, 64, 72, 76, 80][Math.max(0, Math.min(4, o.stage))] * (1 + 0.06 * (ph.height ?? 0));
+  const k = size / Math.max(t.w, t.h), ox = 50 - (t.w * k) / 2, oy = 90 - t.h * k + (o.walking ? -1.4 * Math.abs(sw) : 0);
+  const X = (x: number, y: number): [number, number] => [ox + x * k, oy + y * k];
+  const col = (c: string) => (fm.rc ? recolourHex(c, fm.rc) : c);
+  // Turn of each part, in degrees (clockwise on screen), about its joint.
+  const breathe = p.rig ? 0 : Math.sin(phase * TAU);
+  const turn: Record<string, number> = {
+    head: pose === 'attack' ? 10 : pose === 'roar' || pose === 'cast' ? -12 : pose === 'hurt' ? 9 : pose === 'happy' ? -6 : breathe * 2,
+    legNear: sw * 20, legFar: -sw * 20,
+    armNear: pose === 'attack' ? -35 : pose === 'cast' ? -70 : pose === 'guard' ? -25 : breathe * 3,
+    armFar: pose === 'attack' ? -30 : 0,
+  };
+  const RIG: Record<string, Part> = { tail: 'tail', wingNear: 'wingNear', wingFar: 'wingFar' };
+  const LAYER: Record<string, Layer> = { legFar: 'back', armFar: 'back', wingFar: 'back', tail: 'back', body: 'body', legNear: 'front', head: 'front', armNear: 'face', wingNear: 'face' };
+  if (o.shadow !== false) { p.part = 'ground'; p.g = 'aura'; p.ell(50, 89.5, t.w * k * 0.36, 3.2, 'rgba(0,0,0,0.22)', { line: false }); }
+  const ko = (x: number, y: number): [number, number] => {
+    // Knocked out: the whole drawing tips onto its back, resting on the ground line.
+    const cx = 50, cy = 90 - (t.w * k) / 2, a = (-84 * Math.PI) / 180, [x0, y0] = [x - 50, y - (oy + t.h * k / 2)];
+    return [cx + x0 * Math.cos(a) - y0 * Math.sin(a), cy + x0 * Math.sin(a) + y0 * Math.cos(a)];
+  };
+  for (const [name, part] of Object.entries(t.parts)) {
+    p.part = o.ko ? 'main' : RIG[name] ?? 'main';
+    p.g = LAYER[name] ?? 'body';
+    const deg = o.ko ? 0 : turn[name] ?? 0, pv = part.pivot ?? [t.w / 2, t.h / 2], [pvx, pvy] = X(pv[0], pv[1]);
+    if (!o.ko && RIG[name]) p.pivots[RIG[name]] = [pvx, pvy];
+    const c = Math.cos((deg * Math.PI) / 180), sn = Math.sin((deg * Math.PI) / 180);
+    const map = (x: number, y: number): [number, number] => {
+      let [X0, Y0] = X(x, y);
+      if (deg) { const dx = X0 - pvx, dy = Y0 - pvy; X0 = pvx + dx * c - dy * sn; Y0 = pvy + dx * sn + dy * c; }
+      return o.ko ? ko(X0, Y0) : [X0, Y0];
+    };
+    for (const [d, fill] of part.shapes) p.path(mapPath(d, map), col(fill), { line: false });
+    if (name === 'head') {
+      // Eyes over the head: closed for a blink or a hurt, crosses when knocked out, happy arcs.
+      p.g = 'face';
+      const skin = col(part.shapes[1]?.[1] ?? part.shapes[0][1]), ink = col(part.shapes[0][1]);
+      for (const [ex, ey, er] of t.eyes) {
+        const [cx, cy] = map(ex, ey), r = er * k;
+        if (pose === 'blink' || pose === 'hurt' || pose === 'happy' || o.ko) {
+          p.ell(cx, cy, r * 1.15, r * 1.15, skin, { line: false });
+          if (o.ko) p.line(`M${f(cx - r)} ${f(cy - r)}L${f(cx + r)} ${f(cy + r)}M${f(cx + r)} ${f(cy - r)}L${f(cx - r)} ${f(cy + r)}`, ink, Math.max(0.8, r * 0.45));
+          else if (pose === 'happy') p.line(`M${f(cx - r)} ${f(cy + r * 0.3)}Q${f(cx)} ${f(cy - r)} ${f(cx + r)} ${f(cy + r * 0.3)}`, ink, Math.max(0.8, r * 0.45));
+          else p.line(`M${f(cx - r)} ${f(cy)}Q${f(cx)} ${f(cy + r * 0.7)} ${f(cx + r)} ${f(cy)}`, ink, Math.max(0.8, r * 0.45));
+        }
+      }
+      if (t.mouth) p.mouth = map(t.mouth[0], t.mouth[1]);
+    }
+  }
+  p.part = 'main';
+  return p;
+}
+
 function buildSprite(ph: Pheno, o: DrawOpts, pal: Palette): Pen | null {
   const fm = lineForm(ph.line, o.stage);
   if (!fm) return null;
+  const tr = buildTraced(ph, o, pal, fm);
+  if (tr) return tr;
   const p = new Pen(pal);
   p.rig = !!o.rig;
   const size = [56, 64, 72, 76, 80][Math.max(0, Math.min(4, o.stage))] * (1 + 0.06 * (ph.height ?? 0));

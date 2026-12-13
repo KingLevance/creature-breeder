@@ -2,7 +2,7 @@
 import type { ElementId } from './elements';
 
 /** A form of a line: its sprite (assets/creatures/<slug>.png) and the sprite's size in original pixels. */
-export interface LineForm { slug: string; name: string; w: number; h: number }
+export interface LineForm { slug: string; name: string; w: number; h: number; /** Recolour: hue shift 0..1, saturation ×, brightness ×. */ rc?: [number, number, number] }
 /** A creature line: one to three forms it grows through, and the element it belongs to. */
 export interface LineDef { id: string; el: ElementId; forms: LineForm[] }
 
@@ -51,13 +51,23 @@ export const LINES: LineDef[] = [
     "slug": "selket_stone",
     "name": "Stone Selket",
     "w": 32,
-    "h": 42
+    "h": 42,
+    "rc": [
+     0,
+     0.25,
+     0.92
+    ]
    },
    {
     "slug": "selmatek_stone",
     "name": "Stone Selmatek",
     "w": 63,
-    "h": 60
+    "h": 60,
+    "rc": [
+     0,
+     0.25,
+     0.92
+    ]
    }
   ]
  },
@@ -201,13 +211,23 @@ export const LINES: LineDef[] = [
     "slug": "chillimp_brawn",
     "name": "Brawn Chillimp",
     "w": 50,
-    "h": 40
+    "h": 40,
+    "rc": [
+     0.5072,
+     1.15,
+     0.95
+    ]
    },
    {
     "slug": "snowrilla_brawn",
     "name": "Brawn Snowrilla",
     "w": 57,
-    "h": 64
+    "h": 64,
+    "rc": [
+     0.5067,
+     1.15,
+     0.95
+    ]
    }
   ]
  },
@@ -261,19 +281,34 @@ export const LINES: LineDef[] = [
     "slug": "agnite_spark",
     "name": "Volt Agnite",
     "w": 38,
-    "h": 48
+    "h": 48,
+    "rc": [
+     0.0185,
+     1.1,
+     1.08
+    ]
    },
    {
     "slug": "agnidon_spark",
     "name": "Volt Agnidon",
     "w": 55,
-    "h": 44
+    "h": 44,
+    "rc": [
+     0.0649,
+     1.1,
+     1.08
+    ]
    },
    {
     "slug": "agnigon_spark",
     "name": "Volt Agnigon",
     "w": 53,
-    "h": 58
+    "h": 58,
+    "rc": [
+     0.0616,
+     1.1,
+     1.08
+    ]
    }
   ]
  },
@@ -345,7 +380,12 @@ export const LINES: LineDef[] = [
     "slug": "cateye_mind",
     "name": "Psy Cateye",
     "w": 44,
-    "h": 64
+    "h": 64,
+    "rc": [
+     0.1826,
+     1.2,
+     1.0
+    ]
    }
   ]
  },
@@ -357,13 +397,23 @@ export const LINES: LineDef[] = [
     "slug": "noctula_shade",
     "name": "Dusk Noctula",
     "w": 46,
-    "h": 37
+    "h": 37,
+    "rc": [
+     0.9412,
+     0.45,
+     0.62
+    ]
    },
    {
     "slug": "noctalo_shade",
     "name": "Dusk Noctalo",
     "w": 52,
-    "h": 60
+    "h": 60,
+    "rc": [
+     0.8528,
+     0.45,
+     0.62
+    ]
    }
   ]
  },
@@ -387,19 +437,34 @@ export const LINES: LineDef[] = [
     "slug": "chloragon_glimmer",
     "name": "Fae Chloragon",
     "w": 32,
-    "h": 47
+    "h": 47,
+    "rc": [
+     0.1149,
+     0.9,
+     1.08
+    ]
    },
    {
     "slug": "sapragon_glimmer",
     "name": "Fae Sapragon",
     "w": 50,
-    "h": 52
+    "h": 52,
+    "rc": [
+     0.155,
+     0.9,
+     1.08
+    ]
    },
    {
     "slug": "dragarbor_glimmer",
     "name": "Fae Dragarbor",
     "w": 54,
-    "h": 57
+    "h": 57,
+    "rc": [
+     0.9636,
+     0.9,
+     1.08
+    ]
    }
   ]
  },
@@ -411,19 +476,34 @@ export const LINES: LineDef[] = [
     "slug": "wrougon_wyrm",
     "name": "Wyrm Wrougon",
     "w": 30,
-    "h": 43
+    "h": 43,
+    "rc": [
+     0.1461,
+     1.25,
+     0.95
+    ]
    },
    {
     "slug": "allagon_wyrm",
     "name": "Wyrm Allagon",
     "w": 57,
-    "h": 56
+    "h": 56,
+    "rc": [
+     0.1118,
+     1.25,
+     0.95
+    ]
    },
    {
     "slug": "ferricran_wyrm",
     "name": "Wyrm Ferricran",
     "w": 63,
-    "h": 62
+    "h": 62,
+    "rc": [
+     0.0756,
+     1.25,
+     0.95
+    ]
    }
   ]
  },
@@ -435,19 +515,34 @@ export const LINES: LineDef[] = [
     "slug": "cardiling_radiant",
     "name": "Sun Cardiling",
     "w": 35,
-    "h": 37
+    "h": 37,
+    "rc": [
+     0.0967,
+     1.0,
+     1.15
+    ]
    },
    {
     "slug": "cardiwing_radiant",
     "name": "Sun Cardiwing",
     "w": 37,
-    "h": 43
+    "h": 43,
+    "rc": [
+     0.1177,
+     1.0,
+     1.15
+    ]
    },
    {
     "slug": "cardinale_radiant",
     "name": "Sun Cardinale",
     "w": 56,
-    "h": 47
+    "h": 47,
+    "rc": [
+     0.1258,
+     1.0,
+     1.15
+    ]
    }
   ]
  },
@@ -459,19 +554,34 @@ export const LINES: LineDef[] = [
     "slug": "tweesher_void",
     "name": "Void Tweesher",
     "w": 33,
-    "h": 39
+    "h": 39,
+    "rc": [
+     0.396,
+     0.9,
+     0.55
+    ]
    },
    {
     "slug": "heronquak_void",
     "name": "Void Heronquak",
     "w": 45,
-    "h": 57
+    "h": 57,
+    "rc": [
+     0.2667,
+     0.9,
+     0.55
+    ]
    },
    {
     "slug": "eaglace_void",
     "name": "Void Eaglace",
     "w": 62,
-    "h": 55
+    "h": 55,
+    "rc": [
+     0.2074,
+     0.9,
+     0.55
+    ]
    }
   ]
  }
