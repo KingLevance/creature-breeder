@@ -1,6 +1,7 @@
 // The genome: gene slots with two alleles each, simple dominant/recessive for traits, averaged for numbers.
 // One genome drives looks, stats and moves.
 import { FORMS, formDef, formsOf } from './data/forms';
+import { speciesDef } from './data/species';
 import { ELEMENTS, ELEMENT_IDS, ElementId } from './data/elements';
 
 export type Rng = () => number;
@@ -135,6 +136,8 @@ export interface Genome {
    * only shows on a creature of its own plan; named forms are dominant over the plain 'base'.
    */
   form?: Pair<string>;
+  /** Designed species (see data/species). A creature of a species takes its fixed looks; '' means none. */
+  species?: Pair<string>;
 }
 
 /** What actually shows. */
@@ -177,6 +180,8 @@ export interface Pheno {
   bodyLen?: number;
   /** Body form id within the plan, 'base' for the plan's plain shape. */
   form?: string;
+  /** Designed species id, if it is one. */
+  species?: string;
 }
 
 function dom<T>(order: readonly T[], pair: Pair<T>): T {
@@ -185,6 +190,12 @@ function dom<T>(order: readonly T[], pair: Pair<T>): T {
 const avg = (p: Pair<number>) => (p[0] + p[1]) / 2;
 
 export function express(g: Genome): Pheno {
+  const ph = expressGenes(g);
+  const sp = speciesDef(g.species?.[0] || g.species?.[1]);
+  if (!sp) return ph;
+  return { ...ph, ...(sp.looks as Partial<Pheno>), skel: sp.skel, form: sp.form, el1: sp.el, el2: null, species: sp.id, hue: 0, tone: 'normal', stance: ph.stance };
+}
+function expressGenes(g: Genome): Pheno {
   const el1 = dom(ELEMENT_IDS, g.el1);
   const e2 = dom(EL2_ORDER, g.el2);
   return {

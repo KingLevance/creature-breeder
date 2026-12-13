@@ -1,6 +1,7 @@
 // Draws a creature from its visible traits as a flat list of shapes in a 100x100 box, facing right.
 // Pure: no React, no SVG library. The app turns the shapes into react-native-svg nodes, and the
 // tools turn them into an SVG string, so the same drawing code feeds every screen.
+import { speciesDef } from '../game/data/species';
 import { ELEMENTS, ElementId } from '../game/data/elements';
 import type { Pheno, Skeleton } from '../game/genome';
 
@@ -56,6 +57,13 @@ const SHINY: Record<ElementId, [number, number]> = {
 };
 
 export function paletteFor(ph: Pheno): Palette {
+  const sp = speciesDef(ph.species);
+  if (sp) {
+    // A designed species has its own colour scheme, chosen as a whole, not built from its element.
+    const q = sp.pal, out = q.out ?? shade(q.dark, -0.3);
+    return { base: q.base, light: q.light, dark: q.dark, glow: q.glow, accent: q.accent, accentDark: shade(q.accent, -0.2), out, mark: q.accent, markGlow: q.glow,
+      limb: q.limb, dorsal: mix(q.base, q.dark, 0.4), sock: q.limb, patch: q.light };
+  }
   const e = ELEMENTS[ph.el1];
   const hue = ph.hue ?? 0;
   const [sh, ss] = ph.shiny ? SHINY[ph.el1] : [0, 0];
@@ -181,6 +189,8 @@ class Pen {
   mouth: [number, number] | null = null;
   /** Drawing for the live rig: the tail and wings are drawn at rest, and the app moves them. */
   rig = false;
+  /** Where the tail ends, for a species feature that sits on its tip. */
+  tailEnd: [number, number] | null = null;
   /** Drawn in the sleeker grown-up style (see ART): angular eyes, a smaller head, darker limbs. */
   cool = false;
   /** In the grown-up style, the one feature (horns, crest or wings) this creature is known by. */
@@ -515,6 +525,7 @@ const MULTI_FORMS: Record<string, MultiForm> = {
 };
 
 function drawTail(p: Pen, a: Anchors, ph: Pheno, k: number, sway: number) {
+  if (ph.tail === 'none') return;
   const was = p.part;
   p.part = 'tail';
   p.pivots.tail = p.at(a.tx, a.ty);
@@ -1729,7 +1740,7 @@ function drawPatternRaw(p: Pen, a: Anchors, ph: Pheno, cue = 1) {
   const c = p.pal;
   const { bx, by, brx, bry } = a;
   // Painted element markings go first, so the belly patch, the arms and the shading all sit over them.
-  if (isSkin(ph)) markStyle(p, a, ph.el1, cue, 0, ph, ph.mark ?? 0);
+  if (isSkin(ph) && !ph.species) markStyle(p, a, ph.el1, cue, 0, ph, ph.mark ?? 0);
   switch (ph.pattern) {
     case 'belly':
       if (a.flatBack) {
@@ -2574,6 +2585,110 @@ function poseTilt(skel: Skeleton, reach: number, raise: number, guard: number): 
   }
 }
 
+/**
+ * A curved blade: `len` long from a base `w` wide at (x, y), along angle `ang` (radians, screen space), its middle
+ * bowed sideways by `bend` × len (positive bows clockwise). Ears, flames, crest feathers and ribbons are all these.
+ */
+function blade(p: Pen, x: number, y: number, len: number, ang: number, w: number, col: string, bend = 0.2, o: { line?: boolean; op?: number } = {}) {
+  const ux = Math.cos(ang), uy = Math.sin(ang), nx = -uy, ny = ux;
+  const tx = x + ux * len + nx * len * bend * 0.6, ty = y + uy * len + ny * len * bend * 0.6;
+  const mx = x + ux * len * 0.5 + nx * len * bend, my = y + uy * len * 0.5 + ny * len * bend;
+  p.path(`M${f(x - nx * w / 2)} ${f(y - ny * w / 2)}Q${f(mx - nx * w * 0.42)} ${f(my - ny * w * 0.42)} ${f(tx)} ${f(ty)}Q${f(mx + nx * w * 0.42)} ${f(my + ny * w * 0.42)} ${f(x + nx * w / 2)} ${f(y + ny * w / 2)}Z`, col, o);
+}
+/** A tongue of flame: an outer blade in the accent with a hot core inside it, flickering with the idle cycle. */
+function flameBlade(p: Pen, x: number, y: number, len: number, ang: number, w: number, phase: number, seed: number) {
+  const fl = 1 + 0.12 * Math.sin((phase + seed * 0.37) * TAU * 2);
+  blade(p, x, y, len * fl, ang, w, p.pal.accent, 0.28);
+  blade(p, x + Math.cos(ang) * len * 0.08, y + Math.sin(ang) * len * 0.08, len * fl * 0.62, ang, w * 0.5, p.pal.glow, 0.24, { line: false });
+}
+/** A zigzag bolt from (x0, y0) to (x1, y1), `w` wide: a sharp lightning stripe. */
+function bolt(p: Pen, x0: number, y0: number, x1: number, y1: number, w: number, col: string) {
+  const dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L;
+  const P = (t: number, s: number) => [x0 + dx * t + nx * s, y0 + dy * t + ny * s];
+  p.poly([P(0, -w * 0.3), P(0.42, -w * 0.9), P(0.36, w * 0.2), P(0.78, -w * 0.5), P(1, 0), P(0.6, w * 0.9), P(0.66, -w * 0.1), P(0.22, w * 0.6)], col, { line: false });
+}
+
+/** The signature features of a designed species, drawn over its body (see data/species). */
+function drawSpecies(p: Pen, a: Anchors, ph: Pheno, k: number, phase: number, ko: boolean, stage: number) {
+  const c = p.pal, { hx, hy, hr, bx, by, brx, bry } = a, g0 = p.g, part0 = p.part;
+  const grown = Math.min(1, 0.45 + stage * 0.2);
+  const sway = Math.sin(phase * TAU);
+  /** Tall pointed ears swept back from the crown, behind the head, with a coloured inner ear or tip. */
+  const ears = (len: number, inner: string, tip: boolean) => {
+    p.g = 'back';
+    for (const [dx, dang, sc, col] of [[-0.2, -0.22, 0.92, c.dark], [0.22, 0, 1, c.base]] as [number, number, number, string][]) {
+      const ex = hx + hr * dx, ey = hy - hr * 0.6, ang = -1.85 + dang, L = hr * len * sc;
+      blade(p, ex, ey, L, ang, hr * 0.62 * sc, col, -0.12);
+      if (tip) blade(p, ex + Math.cos(ang) * L * 0.55, ey + Math.sin(ang) * L * 0.55, L * 0.45, ang, hr * 0.32 * sc, inner, -0.1, { line: false });
+      else blade(p, ex + Math.cos(ang) * L * 0.12, ey + Math.sin(ang) * L * 0.12, L * 0.7, ang, hr * 0.3 * sc, inner, -0.12, { line: false });
+    }
+    p.g = g0;
+  };
+  switch (ph.species) {
+    case 'cinderhound': {
+      ears(1.35, c.accent, false);
+      // The mane: tongues of flame streaming back along the neck from the crown to the shoulders.
+      p.g = 'back';
+      const n = 5;
+      for (let i = 0; i < n; i++) {
+        const t = i / (n - 1), x = hx - hr * 0.75 + (bx + brx * 0.2 - (hx - hr * 0.75)) * t, y = hy - hr * 0.05 + (by - bry * 0.85 - (hy - hr * 0.05)) * t;
+        flameBlade(p, x, y, hr * (1.6 - 0.6 * t) * grown, -2.55 + t * 0.4, hr * 0.7, phase, i);
+      }
+      p.g = g0;
+      // Embers glowing through cracks in the soot along the flank.
+      for (const [dx, dy, L] of [[-0.35, -0.25, 0.5], [-0.05, -0.35, 0.42], [-0.62, -0.05, 0.36]]) blade(p, bx + brx * dx, by + bry * dy, bry * L * 1.6, 2.2, bry * 0.16, c.accent, 0.1, { line: false });
+      // The tail: a lean whip of soot burning at its end.
+      p.part = 'tail';
+      const t0x = a.tx, t0y = a.ty, t1x = t0x - 14 * k - sway * 1.5, t1y = t0y - 12 * k;
+      p.pivots.tail = p.at(t0x, t0y);
+      p.taper(t0x, t0y, t1x, t1y, 5 * k, 2.4 * k, c.base, t0x - 12 * k, t0y + 2 * k);
+      flameBlade(p, t1x, t1y, 14 * k * grown, -2.3, 7 * k, phase, 9);
+      p.part = part0;
+      break;
+    }
+    case 'rimeveil': {
+      ears(1.8, c.limb, true);
+      // Ribbons of frost streaming from the back of the neck, rippling in the idle cycle.
+      p.g = 'back';
+      const rx0 = hx - hr * 0.6, ry0 = hy + hr * 0.75;
+      for (const [dl, da, col] of [[1, 0, c.accent], [0.78, 0.28, shade(c.accent, -0.15)]] as [number, number, string][])
+        blade(p, rx0, ry0, hr * 3.4 * dl * grown, 2.35 + da + sway * 0.06, hr * 0.62, col, 0.36 + sway * 0.05);
+      p.g = 'front';
+      // A frost crystal set in the chest, and angular marks under the eyes.
+      const cx2 = bx + brx * 0.35, cy2 = by - bry * 0.38, d = hr * 0.32;
+      p.poly([[cx2, cy2 - d * 1.3], [cx2 + d * 0.7, cy2], [cx2, cy2 + d * 1.3], [cx2 - d * 0.7, cy2]], c.accent);
+      p.poly([[cx2, cy2 - d * 0.8], [cx2 + d * 0.32, cy2], [cx2, cy2 - d * 0.1]], '#ffffff', { line: false, op: 0.85 });
+      p.g = 'face';
+      if (!ko) for (const [ex, sc] of [[0.12, 1], [0.62, 0.8]]) p.poly([[hx + hr * (ex - 0.1), hy + hr * 0.12], [hx + hr * (ex + 0.1), hy + hr * 0.12], [hx + hr * (ex - 0.06), hy + hr * (0.12 + 0.36 * sc)]], c.limb, { line: false });
+      p.g = g0;
+      break;
+    }
+    case 'voltaris': {
+      // A crest of thunderbolt blades swept back from the skull.
+      p.g = 'back';
+      for (const [dy, L, ang] of [[-0.62, 3.2, -2.62], [-0.25, 2.7, -2.86], [0.1, 2.1, -3.08]]) {
+        const x = hx - hr * 0.35, y = hy + hr * dy;
+        blade(p, x, y, hr * L * grown, ang, hr * 0.62, c.accent, -0.2);
+        blade(p, x - hr * 0.1, y, hr * L * 0.55 * grown, ang, hr * 0.24, c.glow, -0.16, { line: false });
+      }
+      p.g = g0;
+      // A lightning stripe split along the flank.
+      bolt(p, bx - brx * 0.75, by - bry * 0.1, bx + brx * 0.55, by - bry * 0.3, bry * 0.42, c.accent);
+      // The tail ends in a blade of lightning.
+      if (p.tailEnd) {
+        const [ex, ey] = p.tailEnd;
+        p.part = 'tail';
+        blade(p, ex + 3, ey, 22 * k * grown, 2.95 + sway * 0.05, 9 * k, c.accent, -0.18);
+        blade(p, ex + 1, ey, 12 * k * grown, 2.95, 3.6 * k, c.glow, -0.12, { line: false });
+        p.part = part0;
+      }
+      break;
+    }
+  }
+  p.g = g0;
+  p.part = part0;
+}
+
 function buildCreature(ph: Pheno, o: DrawOpts): Pen {
   const pal = paletteFor(ph);
   const p = new Pen(pal);
@@ -2846,6 +2961,7 @@ function buildCreature(ph: Pheno, o: DrawOpts): Pen {
         const t0x = 48 - brx * 0.7, t0y = by - bry * 0.1, t1x = Math.max(6, t0x - 30 * b), t1y = t0y - 5 * b + breathe;
         p.pivots.tail = p.at(t0x, t0y);
         p.taper(t0x, t0y, t1x, t1y, 10 * b * (1 + 0.2 * gw), 2.4 * b, pal.base, (t0x + t1x) / 2, t0y + 2 * b);
+        p.tailEnd = [t1x, t1y];
         p.part = was;
         if (ph.tail !== 'stub') drawTail(p, { ...a, tx: t1x + 2, ty: t1y, tdir: 0.1 }, ph, k * F.tail, breathe);
       } else drawTail(p, a, ph, k * F.tail, breathe);
@@ -3227,7 +3343,8 @@ function buildCreature(ph: Pheno, o: DrawOpts): Pen {
   p.g = 'body';
   drawHead(p, a, ph, k, o.ko, o.pose);
   p.g = 'body';
-  drawCues(p, a, ph.el1, st.cue, phase, false, ph);
+  if (ph.species) drawSpecies(p, a, ph, k, phase, !!o.ko, o.stage);
+  else drawCues(p, a, ph.el1, st.cue, phase, false, ph);
   p.tf = null;
   p.g = 'fx';
   if (o.stage >= 3) {
