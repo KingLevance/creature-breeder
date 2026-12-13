@@ -100,7 +100,7 @@ export function CreatureDetail({ id, onClose }: { id: string | null; onClose: ()
             )}
             <Stars n={starRating(c.g)} size={20} />
             <View style={{ marginTop: 4 }}><TypeChips ph={ph} /></View>
-            <P dim style={{ marginTop: 4 }}>{bodyName(ph)} · {buildLabel(ph.build)} · {c.origin === 'bred' ? 'Bred' : c.origin === 'starter' ? 'Starter' : 'Wild-born'}</P>
+            <P dim style={{ marginTop: 4 }}>{bodyName(ph, stage)} · {buildLabel(ph.build)} · {c.origin === 'bred' ? 'Bred' : c.origin === 'starter' ? 'Starter' : 'Wild-born'}</P>
           </View>
 
           <Card style={{ marginTop: 12 }}>
@@ -175,7 +175,7 @@ export function CreatureDetail({ id, onClose }: { id: string | null; onClose: ()
               {carriers > 0 && !c.scanned ? <View style={[st.row, { gap: 4 }]}><Mark kind="carrier" size={11} /><Text style={{ color: C.accent2, fontSize: 12, fontWeight: '700' }}>Carries something rare</Text></View> : null}
             </View>
             {!c.scanned ? <P dim style={{ marginBottom: 6 }}>You see what shows. Each trait also has a hidden second gene. A scan lens reveals them all.</P> : null}
-            <GeneRow label="Body" shown={bodyName(ph)} hid={c.scanned ? SKELETON_NAMES[hidden(c.g.skel, ph.skel) as keyof typeof SKELETON_NAMES] : undefined} scanned={c.scanned} />
+            <GeneRow label="Body" shown={bodyName(ph, stage)} hid={c.scanned ? SKELETON_NAMES[hidden(c.g.skel, ph.skel) as keyof typeof SKELETON_NAMES] : undefined} scanned={c.scanned} />
             <GeneRow label="Element" shown={ELEMENTS[ph.el1].name} hid={c.scanned ? c.g.el1.filter(e => e !== ph.el1).map(e => ELEMENTS[e].name)[0] : undefined} scanned={c.scanned} />
             <GeneRow label="2nd element" shown={ph.el2 ? ELEMENTS[ph.el2].name : 'None'} hid={c.scanned ? c.g.el2.map(e => (e === 'none' ? 'None' : ELEMENTS[e].name)).filter(n => n !== (ph.el2 ? ELEMENTS[ph.el2].name : 'None'))[0] : undefined} scanned={c.scanned} />
             {PART_KEYS.map(k => { const v = ph[k] ?? PARTS[k][0]; return <GeneRow key={k} label={PART_LABELS[k]} shown={capital(v) + (unseen(k, ph) ? ` · ${unseen(k, ph)}` : '')} hid={c.scanned && c.g[k] ? capital(hidden(c.g[k] as [string, string], v) ?? '') || undefined : undefined} scanned={c.scanned} />; })}

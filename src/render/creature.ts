@@ -2,13 +2,16 @@
 // Pure: no React, no SVG library. The app turns the shapes into react-native-svg nodes, and the
 // tools turn them into an SVG string, so the same drawing code feeds every screen.
 import { speciesDef } from '../game/data/species';
+import { lineDef } from '../game/data/lines';
 import { ELEMENTS, ElementId } from '../game/data/elements';
 import type { Pheno, Skeleton } from '../game/genome';
 
 export type Shape =
   | { t: 'path'; d: string; fill?: string; stroke?: string; sw?: number; op?: number }
   | { t: 'ellipse'; cx: number; cy: number; rx: number; ry: number; fill?: string; stroke?: string; sw?: number; op?: number; rot?: number }
-  | { t: 'circle'; cx: number; cy: number; r: number; fill?: string; stroke?: string; sw?: number; op?: number };
+  | { t: 'circle'; cx: number; cy: number; r: number; fill?: string; stroke?: string; sw?: number; op?: number }
+  /** A sprite picture (assets/creatures/<key>.png), placed in the 0..100 box and turned `rot` degrees about (px, py). */
+  | { t: 'image'; key: string; x: number; y: number; w: number; h: number; rot?: number; px?: number; py?: number; op?: number; fill?: undefined; stroke?: undefined; sw?: undefined };
 
 // ---------- Colour helpers
 function hexToHsl(hex: string): [number, number, number] {
@@ -146,6 +149,7 @@ function tfPath(d: string, T: Tf): string {
 }
 function tfShape(sh: Shape, T: Tf): Shape {
   if (sh.t === 'path') return { ...sh, d: tfPath(sh.d, T) };
+  if (sh.t === 'image') return sh;
   const [cx, cy] = tpt(T, sh.cx, sh.cy);
   if (sh.t === 'circle') return { ...sh, cx, cy };
   return { ...sh, cx, cy, rot: (sh.rot ?? 0) + T.deg };
@@ -200,6 +204,10 @@ class Pen {
   /** Where the eyes look: -1 back, 0 ahead, 1 forward. */
   look = 0;
   constructor(public pal: Palette) {}
+  /** A sprite picture: never leaned by the stance transform (the app moves the whole sprite instead). */
+  image(key: string, x: number, y: number, w: number, h: number, rot = 0, px = x + w / 2, py = y + h) {
+    this.items.push({ g: this.g, part: this.part, fill: { t: 'image', key, x, y, w, h, rot, px, py } });
+  }
   private add(fill: Shape, out?: Shape) {
     if (this.tf) { fill = tfShape(fill, this.tf); if (out) out = tfShape(out, this.tf); }
     this.items.push({ g: this.g, part: this.part, fill, out });
@@ -2551,6 +2559,7 @@ export function bodyBounds(ph: Pheno, stage: number): { x0: number; y0: number; 
   const add = (x: number, y: number, rx = 0, ry = rx) => { x0 = Math.min(x0, x - rx); x1 = Math.max(x1, x + rx); y0 = Math.min(y0, y - ry); y1 = Math.max(y1, y + ry); };
   for (const s of sh) {
     if (s.op != null && s.op < 0.5) continue; // glows and soft shading
+    if (s.t === 'image') { add(s.x + s.w / 2, s.y + s.h / 2, s.w / 2 * 0.86, s.h / 2 * 0.9); continue; }
     if (s.t === 'circle') add(s.cx, s.cy, s.r);
     else if (s.t === 'ellipse') add(s.cx, s.cy, Math.max(s.rx, s.ry) * (s.rot ? 1 : 0) + (s.rot ? 0 : s.rx), s.rot ? Math.max(s.rx, s.ry) : s.ry);
     else {
@@ -2689,8 +2698,37 @@ function drawSpecies(p: Pen, a: Anchors, ph: Pheno, k: number, phase: number, ko
   p.part = part0;
 }
 
+/** Which of a line's forms shows at a life stage: the first as a baby, the last from elder up, the middle between. */
+export function lineForm(id: string | undefined, stage: number) {
+  const L = lineDef(id);
+  if (!L) return undefined;
+  const n = L.forms.length;
+  return L.forms[n === 1 ? 0 : n === 2 ? (stage <= 1 ? 0 : 1) : stage === 0 ? 0 : stage <= 2 ? 1 : 2];
+}
+/**
+ * A creature of a sprite line: its form's picture standing on the ground line, sized by its life stage, with a
+ * shadow under it. Lying down, it tips over onto its back. The app animates the whole picture.
+ */
+function buildSprite(ph: Pheno, o: DrawOpts, pal: Palette): Pen | null {
+  const fm = lineForm(ph.line, o.stage);
+  if (!fm) return null;
+  const p = new Pen(pal);
+  p.rig = !!o.rig;
+  const size = [56, 64, 72, 76, 80][Math.max(0, Math.min(4, o.stage))] * (1 + 0.06 * (ph.height ?? 0));
+  const k = size / Math.max(fm.w, fm.h), w = fm.w * k, h = fm.h * k, x = 50 - w / 2, y = 90 - h;
+  const bob = o.walking ? -1.6 * Math.abs(Math.sin((o.phase ?? 0) * TAU)) : 0;
+  if (o.shadow !== false) { p.part = 'ground'; p.g = 'aura'; p.ell(50, 89.5, w * 0.36, 3.2, 'rgba(0,0,0,0.22)', { line: false }); p.part = 'main'; }
+  p.g = 'body';
+  // Knocked out it lies on its back: turned about its own middle, then set down so it rests on the ground line.
+  if (o.ko) p.image(fm.slug, 50 - w / 2, 90 - w / 2 - h / 2, w, h, -84, 50, 90 - w / 2);
+  else p.image(fm.slug, x, y + bob, w, h);
+  p.mouth = [x + w * 0.85, y + h * 0.35];
+  return p;
+}
+
 function buildCreature(ph: Pheno, o: DrawOpts): Pen {
   const pal = paletteFor(ph);
+  if (ph.line) { const sp = buildSprite(ph, o, pal); if (sp) return sp; }
   const p = new Pen(pal);
   p.rig = !!o.rig;
   p.look = o.look ?? 0;
@@ -3405,10 +3443,13 @@ export function creatureOpacity(ph: Pheno): number {
 }
 
 /** Shapes as an SVG string, for tools and tests. */
+/** How shapesToSvg refers to a sprite picture (tools point it at the file or a data URI). */
+export const IMG = { href: (key: string) => `assets/creatures/${key}.png` };
 export function shapesToSvg(shapes: Shape[], size = 200, bg?: string): string {
   const at = (sh: Shape) =>
     (sh.fill ? ` fill="${sh.fill}"` : ' fill="none"') + (sh.stroke ? ` stroke="${sh.stroke}" stroke-width="${sh.sw ?? 1}" stroke-linecap="round" stroke-linejoin="round"` : '') + (sh.op != null && sh.op < 1 ? ` opacity="${sh.op}"` : '');
   const body = shapes.map(sh => {
+    if (sh.t === 'image') return `<image href="${IMG.href(sh.key)}" x="${f(sh.x)}" y="${f(sh.y)}" width="${f(sh.w)}" height="${f(sh.h)}" preserveAspectRatio="none"${sh.rot ? ` transform="rotate(${f(sh.rot)} ${f(sh.px ?? 0)} ${f(sh.py ?? 0)})"` : ''}/>`;
     if (sh.t === 'path') return `<path d="${sh.d}"${at(sh)}/>`;
     if (sh.t === 'circle') return `<circle cx="${f(sh.cx)}" cy="${f(sh.cy)}" r="${f(sh.r)}"${at(sh)}/>`;
     return `<ellipse cx="${f(sh.cx)}" cy="${f(sh.cy)}" rx="${f(sh.rx)}" ry="${f(sh.ry)}"${sh.rot ? ` transform="rotate(${f(sh.rot)} ${f(sh.cx)} ${f(sh.cy)})"` : ''}${at(sh)}/>`;

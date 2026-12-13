@@ -1,7 +1,8 @@
 // Shared look and small building blocks used by every screen.
+import { SPRITES } from './sprites';
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, Platform, Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
-import Svg, { Circle, Ellipse, Path } from 'react-native-svg';
+import Svg, { Image as SvgImage, Circle, Ellipse, Path } from 'react-native-svg';
 import { ELEMENTS, ElementId } from '../game/data/elements';
 import { MoveDef, RARITY_COLORS, RARITY_NAMES } from '../game/data/moves';
 import { Creature, STAGE_NAMES, stageOf, typeLabel } from '../game/creature';
@@ -23,6 +24,7 @@ function ShapeNodes({ shapes }: { shapes: Shape[] }) {
         // different part, and react-native-svg keeps a prop's old value if it is just left out (that's how a
         // rotated paw from an attack stuck around and looked like a broken leg).
         const common = { fill: s.fill ?? 'none', stroke: s.stroke ?? 'none', strokeWidth: s.sw ?? 0, opacity: s.op ?? 1, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
+        if (s.t === 'image') return <SvgImage key={i} href={SPRITES[s.key]} x={s.x} y={s.y} width={s.w} height={s.h} opacity={s.op ?? 1} preserveAspectRatio="none" transform={`rotate(${s.rot ?? 0} ${s.px ?? 0} ${s.py ?? 0})`} />;
         if (s.t === 'path') return <Path key={i} {...common} d={s.d} />;
         if (s.t === 'circle') return <Circle key={i} {...common} cx={s.cx} cy={s.cy} r={s.r} />;
         return <Ellipse key={i} {...common} cx={s.cx} cy={s.cy} rx={s.rx} ry={s.ry} transform={`rotate(${s.rot ?? 0} ${s.cx} ${s.cy})`} />;

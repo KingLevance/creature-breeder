@@ -263,7 +263,7 @@ function HatchReveal({ c, onClose }: { c: Creature; onClose: () => void }) {
                 </View>
               ) : null}
               <View style={{ marginVertical: 7 }}><TypeChips ph={ph} /></View>
-              <P dim>{bodyName(ph)} · {c.origin === 'bred' ? 'Bred' : 'Wild-born'}</P>
+              <P dim>{bodyName(ph, 0)} · {c.origin === 'bred' ? 'Bred' : 'Wild-born'}</P>
               {c.mom && c.dad ? <P dim>Child of {c.mom.name} and {c.dad.name}</P> : null}
               <Btn style={{ marginTop: 16, minWidth: 190 }} kind="gold" label="Welcome!" onPress={onClose} />
             </Animated.View>

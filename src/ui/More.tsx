@@ -10,6 +10,7 @@ import { F, FadeIn, Icon, IconName, ND, haptic } from './look';
 import { TeamPicker } from './Roster';
 import { rng, useGame } from './store';
 import { versionLabel } from './updates';
+import ART_CREDITS from '../game/data/art_credits.json';
 
 /** A setting with a switch: the label says what it is, the switch says whether it is on. */
 function Toggle({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
@@ -32,6 +33,7 @@ export function MoreScreen({ onRun }: { onRun: (r: Run) => void }) {
   const { save, mutate, reset } = useGame();
   const [pick, setPick] = useState<'arena' | 'raid' | 'tower' | null>(null);
   const [wipe, setWipe] = useState(false);
+  const [credits, setCredits] = useState(false);
   const locked = save.tutorial < TUT.DONE;
   const raid = raidState(save, Date.now());
   const nextTier = raid.tiers[save.raid.claimed];
@@ -119,7 +121,15 @@ export function MoreScreen({ onRun }: { onRun: (r: Run) => void }) {
             </View>
           ) : <Btn kind="ghost" label="Start over (erase save)" onPress={() => setWipe(true)} />}
         </Card>
-        <P dim style={{ textAlign: 'center', marginBottom: 20 }}>{versionLabel()}</P>
+        {/* The creature sprites come from the open-source game Tuxemon; their licences ask for credit. */}
+        <Btn kind="ghost" small label={credits ? 'Hide art credits' : 'Creature art credits'} onPress={() => setCredits(c => !c)} />
+        {credits ? (
+          <Card>
+            <P dim>Creature art from the open-source game Tuxemon (github.com/Tuxemon/Tuxemon), trimmed, mirrored, scaled and in some cases recoloured. Each is used under its licence:</P>
+            {ART_CREDITS.map(c => <P key={c.name} dim style={{ fontSize: 12, marginTop: 4 }}>{c.text.replace(/^\* /, '').replace(/\]\([^)]*\)/g, '').replace(/\[/g, '')}</P>)}
+          </Card>
+        ) : null}
+        <P dim style={{ textAlign: 'center', marginBottom: 20, marginTop: 10 }}>{versionLabel()}</P>
       </ScrollView>
       {pick ? (
         <TeamPicker

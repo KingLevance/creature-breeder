@@ -2,6 +2,7 @@
 // One genome drives looks, stats and moves.
 import { FORMS, formDef, formsOf } from './data/forms';
 import { speciesDef } from './data/species';
+import { lineDef, linesOf } from './data/lines';
 import { ELEMENTS, ELEMENT_IDS, ElementId } from './data/elements';
 
 export type Rng = () => number;
@@ -138,6 +139,11 @@ export interface Genome {
   form?: Pair<string>;
   /** Designed species (see data/species). A creature of a species takes its fixed looks; '' means none. */
   species?: Pair<string>;
+  /**
+   * Creature line (see data/lines): which sprite it is drawn with. A creature looks like the line of its own element;
+   * a baby takes one line from each parent, so it can look like either of them.
+   */
+  line?: Pair<string>;
 }
 
 /** What actually shows. */
@@ -182,6 +188,8 @@ export interface Pheno {
   form?: string;
   /** Designed species id, if it is one. */
   species?: string;
+  /** Sprite line id, if it is drawn with one. */
+  line?: string;
 }
 
 function dom<T>(order: readonly T[], pair: Pair<T>): T {
@@ -191,6 +199,11 @@ const avg = (p: Pair<number>) => (p[0] + p[1]) / 2;
 
 export function express(g: Genome): Pheno {
   const ph = expressGenes(g);
+  if (g.line) {
+    // The line that shows is the one of the creature's own element, if it carries one; otherwise its first.
+    const own = g.line.find(id => lineDef(id)?.el === ph.el1) ?? g.line.find(id => lineDef(id));
+    if (own) ph.line = own;
+  }
   const sp = speciesDef(g.species?.[0] || g.species?.[1]);
   if (!sp) return ph;
   return { ...ph, ...(sp.looks as Partial<Pheno>), skel: sp.skel, form: sp.form, el1: sp.el, el2: null, species: sp.id, hue: 0, tone: 'normal', stance: ph.stance };
@@ -237,7 +250,12 @@ function expressForm(g: Genome): string {
   return ok.sort((x, y) => FORMS.findIndex(f => f.id === x) - FORMS.findIndex(f => f.id === y))[0];
 }
 /** A name for the body: the form's if it has one, otherwise the plan's. */
-export const bodyName = (ph: { skel: Skeleton; form?: string }) => formDef(ph.form)?.name ?? SKELETON_NAMES[ph.skel];
+export const bodyName = (ph: { skel: Skeleton; form?: string; line?: string }, stage = 2) => {
+  // A creature drawn from a sprite line is named for the form it has grown into.
+  const L = lineDef(ph.line);
+  if (L) { const n = L.forms.length; return L.forms[n === 1 ? 0 : n === 2 ? (stage <= 1 ? 0 : 1) : stage === 0 ? 0 : stage <= 2 ? 1 : 2].name; }
+  return formDef(ph.form)?.name ?? SKELETON_NAMES[ph.skel];
+};
 /** A random form allele for a plan: the plain shape or any of its named forms, equally likely. */
 export const rollForm = (rng: Rng, skel: Skeleton) => pick(rng, ['base', ...formsOf(skel).map(f => f.id)]);
 
@@ -287,6 +305,11 @@ export const NECK_NAMES = ['No neck', 'Short neck', 'Average', 'Long neck', 'Ver
 export const HEADSIZE_NAMES = ['Tiny head', 'Small head', 'Average', 'Big head', 'Huge head'];
 export const BODYLEN_NAMES = ['Compact', 'Short', 'Average', 'Long', 'Very long'];
 export const SHAPE_GENES = ['torso', 'neck', 'headSize', 'bodyLen'] as const;
+/** A random line of an element ('' if it has none). */
+export function rollLine(rng: Rng, el: ElementId): string {
+  const ls = linesOf(el);
+  return ls.length ? ls[Math.floor(rng() * ls.length) % ls.length].id : '';
+}
 /**
  * Give a genome any silhouette genes it lacks, from its own stream. Used for older saves and for every new wild
  * genome, so rolling them never shifts the random numbers anything else is rolled from.
@@ -298,6 +321,8 @@ export function fillShapes(g: Genome, key: string) {
   for (const s of SHAPE_GENES) if (!g[s]) g[s] = [rollShape(r), rollShape(r)];
   // Body forms came after the silhouette genes: rolled last from the same stream, so those stay as they were.
   if (!g.form) g.form = [rollForm(r, g.skel[0]), rollForm(r, g.skel[1])];
+  // Lines came last of all: each allele is a line of the matching element allele's element.
+  if (!g.line) g.line = [rollLine(r, g.el1[0]), rollLine(r, g.el1[1])];
   return g;
 }
 /** A name for a proportion allele (-2..2) or an expressed value (-1..1, pass it times 2). */
@@ -465,6 +490,7 @@ export function breed(rng: Rng, mom: Genome, dad: Genome, o: BreedOpts = {}): { 
     headSize: pair(mom.headSize ?? [0, 0], dad.headSize ?? [0, 0]),
     bodyLen: pair(mom.bodyLen ?? [0, 0], dad.bodyLen ?? [0, 0]),
     form: pair(mom.form ?? ['base', 'base'], dad.form ?? ['base', 'base']),
+    line: pair(mom.line ?? ['', ''], dad.line ?? ['', '']),
     bias: [0, 1, 2, 3, 4].map(i => [biasFrom(mom, o.momMoves, i), biasFrom(dad, o.dadMoves, i)] as Pair<string | null>),
   };
   let mutations = 0;
