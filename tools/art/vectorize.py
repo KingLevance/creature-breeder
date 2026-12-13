@@ -12,7 +12,10 @@ from PIL import Image
 
 TUX = sys.argv[1]
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-FORMS = ['agnite', 'agnidon', 'agnigon', 'wrougon', 'allagon', 'ferricran', 'tweesher', 'heronquak', 'eaglace']
+# Every form of every line in the game (recoloured variants share their original's drawing).
+_lt = open(os.path.join(REPO, 'src/game/data/lines.ts')).read()
+_a = _lt.index('LINES: LineDef[] = ') + len('LINES: LineDef[] = ')
+FORMS = list(dict.fromkeys(f['slug'].split('_')[0] for l in json.loads(_lt[_a:_lt.index('];', _a) + 1]) for f in l['forms']))
 PARTS_FILE = os.path.join(REPO, 'tools/art/parts.json')
 PARTS = json.load(open(PARTS_FILE)) if os.path.exists(PARTS_FILE) else {}
 ORDER = ['legFar', 'armFar', 'wingFar', 'tail', 'body', 'legNear', 'head', 'armNear', 'wingNear']
@@ -51,14 +54,14 @@ def trace(mask, grow=0.42, sigma=0.36):
     d = []
     for c in cs:
         if len(c) < 6: continue
-        c = cv2.approxPolyDP(c, U * 0.26, True)[:, 0, :].astype(float)
+        c = cv2.approxPolyDP(c, U * 0.38, True)[:, 0, :].astype(float)
         if len(c) < 3: continue
         c = (c - U * 2) / U
         n = len(c); mid = lambda i: (c[i % n] + c[(i + 1) % n]) / 2
-        s = f'M{mid(0)[0]:.2f} {mid(0)[1]:.2f}'
+        s = f'M{mid(0)[0]:.1f} {mid(0)[1]:.1f}'
         for i in range(1, n + 1):
             p, m = c[i % n], mid(i)
-            s += f'Q{p[0]:.2f} {p[1]:.2f} {m[0]:.2f} {m[1]:.2f}'
+            s += f'Q{p[0]:.1f} {p[1]:.1f} {m[0]:.1f} {m[1]:.1f}'
         d.append(s + 'Z')
     return ''.join(d)
 
